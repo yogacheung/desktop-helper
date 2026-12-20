@@ -12,7 +12,7 @@
 
   const STORAGE_KEY_TASKS = 'sf_tactical_tasks_v1';
   const STORAGE_KEY_PREFS = 'sf_prefs_v1';
-  const UNIT_ORDER = ['strike_freedom', 'infinite_justice', 'akatsuki', 'kira', 'lacus'];
+  const UNIT_ORDER = ['strike_freedom', 'infinite_justice', 'destiny', 'akatsuki', 'kira', 'lacus'];
 
   const state = {
     hudOpen: false,

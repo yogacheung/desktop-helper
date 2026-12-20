@@ -82,6 +82,37 @@ const UNIT_ROSTER = {
       'Perimeter secured. Standing by for orders.',
     ],
   },
+  destiny: {
+    id: 'destiny',
+    code: 'X42S',
+    name: 'Destiny',
+    fullName: 'ZGMF-X42S Destiny Gundam',
+    pilot: 'Shinn Asuka',
+    accent: '#F43F5E',
+    secondary: '#38BDF8',
+    beamPrimary: '#38BDF8',
+    beamSecondary: '#F43F5E',
+    saberColor: '#38BDF8',
+    shieldColor: [56, 189, 248],
+    wingsColor: [244, 63, 94],
+    wingsCore: [255, 228, 230],
+    podBody: '#1E293B',
+    podTrim: '#F43F5E',
+    podStripe: '#38BDF8',
+    sprites: {
+      idle: 'assets/sprites/destiny_idle.png',
+      patrol: 'assets/sprites/destiny_idle.png',
+      full_burst: 'assets/sprites/destiny_idle.png',
+      beam_shield: 'assets/sprites/destiny_idle.png',
+      sleep: 'assets/sprites/destiny_idle.png',
+    },
+    quips: [
+      'ZGMF-X42S Destiny Gundam, Shinn Asuka launching!',
+      'Wings of Light & Mirage Colloid ready!',
+      'Arondight Anti-Ship Sword locked and charged.',
+      'No one can keep up with Destiny!',
+    ],
+  },
   akatsuki: {
     id: 'akatsuki',
     code: 'ORB-01',
@@ -737,6 +768,41 @@ class StrikeFreedomRenderer {
       return;
     }
 
+    if (this.unitId === 'destiny') {
+      // Destiny Gundam (X42S): Iconic Scarlet-Rose & Iridescent Cyan Wings of Light!
+      const coreGrad = ctx.createRadialGradient(0, -34, 8, 0, -34, 84);
+      coreGrad.addColorStop(0, `rgba(255, 228, 230, ${0.42 * power})`);
+      coreGrad.addColorStop(0.5, `rgba(244, 63, 94, ${0.26 * power})`);
+      coreGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(0, -34, 84, 0, Math.PI * 2);
+      ctx.fill();
+
+      for (const side of [-1, 1]) {
+        const flutter = Math.sin(t * 8 + side) * 0.03;
+        ctx.save();
+        ctx.translate(side * 18, -38);
+        ctx.rotate(side * (-0.28 + flutter));
+        const len = 148 * (0.9 + power * 0.14);
+        const wGrad = ctx.createLinearGradient(0, 0, side * len, 0);
+        wGrad.addColorStop(0, `rgba(255, 241, 242, ${0.65 * power})`);
+        wGrad.addColorStop(0.32, `rgba(244, 63, 94, ${0.52 * power})`);
+        wGrad.addColorStop(0.72, `rgba(56, 189, 248, ${0.22 * power})`);
+        wGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+        ctx.fillStyle = wGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -8);
+        ctx.quadraticCurveTo(side * len * 0.5, -34, side * len, -6);
+        ctx.quadraticCurveTo(side * len * 0.55, 22, 0, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
     if (this.unitId === 'akatsuki') {
       // Radiant golden Yata-no-Kagami mirror halo (smooth circular radiance, no spiky petals!)
       const haloR = 118 * (0.92 + Math.sin(t * 5) * 0.06);
@@ -1037,6 +1103,14 @@ class StrikeFreedomRenderer {
       return;
     }
 
+    if (this.unitId === 'destiny') {
+      // Destiny Gundam (X42S): Shoulder Long-Range Beam Cannon + Palma Fiocina palm beam!
+      drawBeam(28, -82, 188, -110, 5.2, '#38BDF8');
+      drawBeam(-56, -12, -195, 16, 4.4, '#F43F5E');
+      ctx.restore();
+      return;
+    }
+
     if (this.unitId === 'akatsuki') {
       // Akatsuki (ORB-01): Right-hand Hyakurai beam rifle + Shiranui golden DRAGOON turret tips
       drawBeam(-98, -32, -222, -46, 5.2, '#FDE047');
@@ -1080,12 +1154,14 @@ class StrikeFreedomRenderer {
         ? [{ x: 0, y: -6, rot: 0 }]
         : this.unitId === 'infinite_justice'
           ? [{ x: 46, y: -12, rot: 0.12 }]
-          : this.unitId === 'akatsuki'
-            ? [{ x: 62, y: -14, rot: 0.18 }]
-            : [
-                { x: -58, y: -24, rot: -0.22 },
-                { x: 64, y: -26, rot: 0.22 },
-              ];
+          : this.unitId === 'destiny'
+            ? [{ x: 48, y: -18, rot: 0.15 }]
+            : this.unitId === 'akatsuki'
+              ? [{ x: 62, y: -14, rot: 0.18 }]
+              : [
+                  { x: -58, y: -24, rot: -0.22 },
+                  { x: 64, y: -26, rot: 0.22 },
+                ];
 
     for (const pos of positions) {
       ctx.save();

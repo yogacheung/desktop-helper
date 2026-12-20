@@ -115,6 +115,57 @@ const REACTIVE_PROFILES = {
     },
   },
 
+  destiny: {
+    name: 'Destiny Gundam',
+    resolve(cpu, ram, idleSec, lowBattery) {
+      if (cpu >= 85 && ram >= 82) {
+        return {
+          mode: 'full_burst',
+          reason: `System overload (CPU ${Math.round(cpu)}% / RAM ${Math.round(ram)}%)`,
+          quip: `Long-Range Beam Cannon & Palma Fiocina at ${Math.round(cpu)}% CPU!`,
+        };
+      }
+      if (cpu >= 74) {
+        return {
+          mode: 'beam_saber',
+          reason: `High CPU (${Math.round(cpu)}%)`,
+          quip: `CPU spike (${Math.round(cpu)}%)! Drawing Arondight Anti-Ship Sword!`,
+        };
+      }
+      if (ram >= 84 || lowBattery) {
+        return {
+          mode: 'beam_shield',
+          reason: lowBattery ? 'Low battery' : `High RAM (${Math.round(ram)}%)`,
+          quip: lowBattery
+            ? 'Low power! Deploying Solidus Fulgor Beam Shield.'
+            : `RAM at ${Math.round(ram)}%! Solidus Fulgor Shield online!`,
+        };
+      }
+      if (ram >= 72) {
+        return {
+          mode: 'barrel_roll',
+          reason: `Elevated RAM (${Math.round(ram)}%)`,
+          quip: `Mirage Colloid afterimages active (${Math.round(ram)}% RAM)!`,
+        };
+      }
+      if (cpu >= 40) {
+        return {
+          mode: 'patrol',
+          reason: `Moderate CPU (${Math.round(cpu)}%)`,
+          quip: `Deploying scarlet Wings of Light (${Math.round(cpu)}% CPU)!`,
+        };
+      }
+      if (cpu < 10 && ram < 65 && idleSec >= 45) {
+        return {
+          mode: 'sleep',
+          reason: 'Extended low load',
+          quip: 'Wings of Light powered down. Entering standby...',
+        };
+      }
+      return { mode: 'idle', reason: 'Nominal', quip: null };
+    },
+  },
+
   akatsuki: {
     name: 'Akatsuki',
     resolve(cpu, ram, idleSec, lowBattery) {

@@ -108,3 +108,11 @@ test('characterCatalog provides character-appropriate animations for Gundams and
   assert.ok(kira.animations.some((a) => a.trayLabel.includes('SEED Focus')));
   assert.ok(!kira.animations.some((a) => /Beam Saber|DRAGOON/i.test(a.trayLabel)));
 });
+
+test('Destiny Gundam has official catalog animations and reactive profile', () => {
+  const destiny = getCharacterCatalog('destiny');
+  assert.equal(destiny.title, 'ZGMF-X42S Destiny Gundam');
+  assert.ok(destiny.animations.some((a) => a.trayLabel.includes('Arondight')));
+  assert.equal(resolveUnitReaction('destiny', { cpuPercent: 78, memPercent: 45 }, 0).mode, 'beam_saber');
+  assert.equal(resolveUnitReaction('destiny', { cpuPercent: 20, memPercent: 76 }, 0).mode, 'barrel_roll');
+});

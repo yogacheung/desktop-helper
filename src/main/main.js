@@ -194,6 +194,15 @@ function buildTrayMenu() {
           },
         },
         {
+          label: 'ZGMF-X42S Destiny Gundam (Mecha)',
+          type: 'radio',
+          checked: currentUnitId === 'destiny',
+          click: () => {
+            setActiveUnitFromMain('destiny');
+            sendCommand('set-unit', { unitId: 'destiny' });
+          },
+        },
+        {
           label: 'ORB-01 Akatsuki Shiranui (Mecha)',
           type: 'radio',
           checked: currentUnitId === 'akatsuki',

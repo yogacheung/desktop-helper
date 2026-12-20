@@ -44,6 +44,25 @@ const CHARACTER_CATALOG = {
     ],
   },
 
+  destiny: {
+    id: 'destiny',
+    title: 'ZGMF-X42S Destiny Gundam',
+    quickMode: 'full_burst',
+    quickTitle: 'Wings of Light + Long-Range Cannon',
+    animations: [
+      { mode: 'idle', hudLabel: 'Hover', trayLabel: 'Hover Ready (Idle)', quip: 'ZGMF-X42S Destiny Gundam standing by.' },
+      { mode: 'patrol', hudLabel: 'Wings of Light', trayLabel: 'Wings of Light Cruise', gold: true, quip: 'Deploying scarlet Wings of Light!' },
+      { mode: 'full_burst', hudLabel: 'Beam Cannon ⚡', trayLabel: 'Long-Range Cannon & Palma', gold: true, quip: 'M2000GX Long-Range Beam Cannon & Palma Fiocina firing!' },
+      { mode: 'beam_saber', hudLabel: 'Arondight', trayLabel: 'Arondight Anti-Ship Sword', gold: true, quip: 'Drawing MMI-714 Arondight Anti-Ship Sword!' },
+      { mode: 'beam_shield', hudLabel: 'Solidus Shield', trayLabel: 'MX2351 Solidus Fulgor Shield', quip: 'Solidus Fulgor beam shield deployed!' },
+      { mode: 'overdrive', hudLabel: 'SEED Mode', trayLabel: 'SEED Mode Overdrive', gold: true, quip: 'Shinn Asuka — Hyper-Deuterion Overdrive!' },
+      { mode: 'radar_scan', hudLabel: 'Recon Scan', trayLabel: 'Tactical Recon Scan', quip: 'Scanning combat sector.' },
+      { mode: 'barrel_roll', hudLabel: 'Mirage Dash', trayLabel: 'Mirage Colloid Afterimage', quip: 'Engaging Mirage Colloid afterimage dash!' },
+      { mode: 'salute', hudLabel: 'Salute', trayLabel: 'Salute', quip: 'Destiny Gundam, ready to sortie!' },
+      { mode: 'sleep', hudLabel: 'Standby', trayLabel: 'Standby / Sleep', quip: 'Wings folded. Entering standby...' },
+    ],
+  },
+
   akatsuki: {
     id: 'akatsuki',
     title: 'ORB-01 Akatsuki (Shiranui)',

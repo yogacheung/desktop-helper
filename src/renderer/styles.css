@@ -479,6 +479,10 @@ body {
   color: #fb7185;
 }
 
+.unit-card .unit-code.crimson {
+  color: #f43f5e;
+}
+
 .unit-card .unit-code.gold {
   color: #fde047;
 }
