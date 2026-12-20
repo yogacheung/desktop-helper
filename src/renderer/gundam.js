@@ -535,10 +535,10 @@ class StrikeFreedomRenderer {
   }
 
   /**
-   * Polished Voiture Lumiere Wings of Light:
-   * - Uses additive blending ('lighter') for luminous neon plasma on BOTH dark & light desktops
-   * - Swept curved energy plumes + crisp white-hot inner filaments + soft radial core glow
-   * - Stays cleanly inside canvas bounds (never clipped at top edge)
+   * Unit-accurate back lighting:
+   * - Strike Freedom (X20A): 4-per-side Voiture Lumiere plasma ribbons along its 8 DRAGOON wings
+   * - Infinite Justice (X19A): 2 sleek Fatum-01 swept wing thruster plumes + subtle crimson/emerald core
+   * - Akatsuki (ORB-01): Radiant golden Yata-no-Kagami mirror halo + soft Shiranui cone aura
    */
   drawPolishedWingsOfLight(ctx, t) {
     ctx.save();
@@ -547,7 +547,77 @@ class StrikeFreedomRenderer {
     const [wr, wg, wb] = this.unit.wingsColor;
     const [cr, cg, cb] = this.unit.wingsCore;
 
-    // Soft central backpack reactor radiance
+    if (this.unitId === 'infinite_justice') {
+      // Soft Fatum-01 backpack reactor glow
+      const coreGrad = ctx.createRadialGradient(0, -48, 4, 0, -48, 70);
+      coreGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.32 * power})`);
+      coreGrad.addColorStop(0.5, `rgba(${wr}, ${wg}, ${wb}, ${0.2 * power})`);
+      coreGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+      ctx.fillStyle = coreGrad;
+      ctx.beginPath();
+      ctx.arc(0, -48, 70, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Exactly 2 sleek swept plasma trails aligned with Infinite Justice's twin Fatum-01 wings
+      for (const side of [-1, 1]) {
+        const flutter = Math.sin(t * 7.5 + side) * 0.02;
+        ctx.save();
+        ctx.translate(side * 22, -56);
+        ctx.rotate(side * (-0.42 + flutter));
+
+        const len = 115 * (0.9 + power * 0.14);
+        const wingGrad = ctx.createLinearGradient(0, 0, side * len, 0);
+        wingGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.55 * power})`);
+        wingGrad.addColorStop(0.35, `rgba(${wr}, ${wg}, ${wb}, ${0.42 * power})`);
+        wingGrad.addColorStop(0.8, `rgba(52, 211, 153, ${0.14 * power})`);
+        wingGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+
+        ctx.fillStyle = wingGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -4);
+        ctx.quadraticCurveTo(side * len * 0.5, -15, side * len, -2);
+        ctx.quadraticCurveTo(side * len * 0.5, 10, 0, 5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp inner beam-edge filament
+        ctx.strokeStyle = `rgba(${cr}, ${cg}, ${cb}, ${0.75 * power})`;
+        ctx.lineWidth = 2.0;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(side * 4, 0);
+        ctx.lineTo(side * len * 0.78, -2);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+      return;
+    }
+
+    if (this.unitId === 'akatsuki') {
+      // Radiant golden Yata-no-Kagami mirror halo (smooth circular radiance, no spiky petals!)
+      const haloR = 118 * (0.92 + Math.sin(t * 5) * 0.06);
+      const haloGrad = ctx.createRadialGradient(0, -22, 16, 0, -22, haloR);
+      haloGrad.addColorStop(0, `rgba(255, 251, 235, ${0.45 * power})`);
+      haloGrad.addColorStop(0.38, `rgba(253, 224, 71, ${0.28 * power})`);
+      haloGrad.addColorStop(0.72, `rgba(245, 158, 11, ${0.12 * power})`);
+      haloGrad.addColorStop(1, 'rgba(245, 158, 11, 0)');
+      ctx.fillStyle = haloGrad;
+      ctx.beginPath();
+      ctx.arc(0, -22, haloR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Subtle concentric golden mirror shimmer ring
+      ctx.strokeStyle = `rgba(253, 224, 71, ${0.42 * power})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, -22, 78 + Math.sin(t * 4) * 5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
+    // Strike Freedom (X20A): 4-per-side Voiture Lumiere Wings of Light
     const coreGrad = ctx.createRadialGradient(0, -18, 6, 0, -18, 86);
     coreGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.36 * power})`);
     coreGrad.addColorStop(0.45, `rgba(${wr}, ${wg}, ${wb}, ${0.22 * power})`);
@@ -557,7 +627,6 @@ class StrikeFreedomRenderer {
     ctx.arc(0, -18, 86, 0, Math.PI * 2);
     ctx.fill();
 
-    // 4 sleek, tapered luminous energy ribbons per side (strictly within horizontal/vertical margins)
     const angles = [-0.56, -0.22, 0.12, 0.46];
     const lengths = [138, 152, 144, 120];
 
@@ -570,7 +639,6 @@ class StrikeFreedomRenderer {
         ctx.translate(side * 14, -22 + i * 4);
         ctx.rotate(side * (angles[i] + flutter));
 
-        // Outer soft plasma feather
         const outerGrad = ctx.createLinearGradient(0, 0, side * len, 0);
         outerGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.52 * power})`);
         outerGrad.addColorStop(0.32, `rgba(${wr}, ${wg}, ${wb}, ${0.42 * power})`);
@@ -585,7 +653,6 @@ class StrikeFreedomRenderer {
         ctx.closePath();
         ctx.fill();
 
-        // Crisp luminous inner filament streak
         const innerGrad = ctx.createLinearGradient(0, 0, side * len * 0.85, 0);
         innerGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.85 * power})`);
         innerGrad.addColorStop(0.55, `rgba(${wr}, ${wg}, ${wb}, ${0.38 * power})`);
@@ -753,15 +820,31 @@ class StrikeFreedomRenderer {
       ctx.restore();
     };
 
-    // Dual Beam Rifle blasts
+    if (this.unitId === 'infinite_justice') {
+      // Infinite Justice (X19A): MA-M1911 Rifle muzzle + Twin Fatum-01 backpack cannons
+      drawBeam(-89, 55, -205, 124, 4.8, '#34D399');
+      drawBeam(-26, -82, -155, -110, 3.6, '#FB7185');
+      drawBeam(22, -82, 155, -110, 3.6, '#FB7185');
+      ctx.restore();
+      return;
+    }
+
+    if (this.unitId === 'akatsuki') {
+      // Akatsuki (ORB-01): Right-hand Hyakurai beam rifle + Shiranui golden DRAGOON turret tips
+      drawBeam(-98, -32, -222, -46, 5.2, '#FDE047');
+      drawBeam(-82, -88, -206, -112, 3.5, '#FB923C');
+      drawBeam(72, -88, 200, -112, 3.5, '#FB923C');
+      drawBeam(-92, 6, -208, 36, 3.2, '#FDE047');
+      ctx.restore();
+      return;
+    }
+
+    // Strike Freedom (X20A): Dual MA-M21KF Rifles + Dual Xiphias 3 Railguns + Abdomen Callidus Cannon
     drawBeam(-102, -32, -220, -46, 5.0, this.unit.beamPrimary);
     drawBeam(102, -32, 220, -46, 5.0, this.unit.beamPrimary);
-
-    // Dual Hip Railgun / Wing Cannon beams
     drawBeam(-66, 12, -206, 40, 3.8, this.unit.beamSecondary);
     drawBeam(66, 12, 206, 40, 3.8, this.unit.beamSecondary);
 
-    // Central core charge glow + shockwave ring
     const cg = ctx.createRadialGradient(0, -14, 2, 0, -14, 24);
     cg.addColorStop(0, `rgba(255, 251, 235, ${0.95 * power})`);
     cg.addColorStop(0.45, `rgba(253, 224, 71, ${0.72 * power})`);
@@ -784,10 +867,15 @@ class StrikeFreedomRenderer {
     const a = this.rig.shieldAlpha;
     const pulse = 0.88 + Math.sin(t * 10) * 0.12;
     const [sr, sg, sb] = this.unit.shieldColor;
-    const positions = [
-      { x: -58, y: -24, rot: -0.22 },
-      { x: 64, y: -26, rot: 0.22 },
-    ];
+    const positions =
+      this.unitId === 'infinite_justice'
+        ? [{ x: 46, y: -12, rot: 0.12 }]
+        : this.unitId === 'akatsuki'
+          ? [{ x: 62, y: -14, rot: 0.18 }]
+          : [
+              { x: -58, y: -24, rot: -0.22 },
+              { x: 64, y: -26, rot: 0.22 },
+            ];
 
     for (const pos of positions) {
       ctx.save();
