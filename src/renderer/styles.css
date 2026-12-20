@@ -535,6 +535,13 @@ body {
   color: var(--text-dim);
 }
 
+.auto-status-line {
+  font-size: 10px;
+  color: var(--cyan);
+  opacity: 0.9;
+  margin-top: -2px;
+}
+
 .scale-btns {
   display: flex;
   gap: 4px;

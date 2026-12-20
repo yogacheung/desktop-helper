@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const { SystemMonitor } = require('../src/main/systemMonitor');
 const { createStrikeFreedomTrayPng } = require('../src/main/trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('../src/main/autoLaunch');
+const { resolveUnitReaction } = require('../src/renderer/reactiveEngine');
 
 test('SystemMonitor returns valid cross-platform CPU, RAM, and metadata', async () => {
   const monitor = new SystemMonitor();
@@ -41,4 +42,26 @@ test('autoLaunch toggles openAtLogin cleanly via Electron app API', () => {
   assert.equal(setAutoLaunchEnabled(mockApp, true), true);
   assert.equal(getAutoLaunchEnabled(mockApp), true);
   assert.equal(setAutoLaunchEnabled(mockApp, false), false);
+});
+
+test('resolveUnitReaction triggers distinct animations per Gundam for idle, CPU, and RAM states', () => {
+  // Moderate CPU (50%): X20A -> dragoon_orbit, X19A -> patrol, ORB-01 -> radar_scan
+  assert.equal(resolveUnitReaction('strike_freedom', { cpuPercent: 50, memPercent: 45 }, 0).mode, 'dragoon_orbit');
+  assert.equal(resolveUnitReaction('infinite_justice', { cpuPercent: 50, memPercent: 45 }, 0).mode, 'patrol');
+  assert.equal(resolveUnitReaction('akatsuki', { cpuPercent: 50, memPercent: 45 }, 0).mode, 'radar_scan');
+
+  // High CPU (78%): X20A -> full_burst, X19A -> beam_saber, ORB-01 -> dragoon_orbit
+  assert.equal(resolveUnitReaction('strike_freedom', { cpuPercent: 78, memPercent: 50 }, 0).mode, 'full_burst');
+  assert.equal(resolveUnitReaction('infinite_justice', { cpuPercent: 78, memPercent: 50 }, 0).mode, 'beam_saber');
+  assert.equal(resolveUnitReaction('akatsuki', { cpuPercent: 78, memPercent: 50 }, 0).mode, 'dragoon_orbit');
+
+  // Elevated RAM (74%) -> X19A evasive barrel_roll; High RAM (86%) -> all raise shields
+  assert.equal(resolveUnitReaction('infinite_justice', { cpuPercent: 20, memPercent: 74 }, 0).mode, 'barrel_roll');
+  assert.equal(resolveUnitReaction('strike_freedom', { cpuPercent: 20, memPercent: 86 }, 0).mode, 'beam_shield');
+  assert.equal(resolveUnitReaction('akatsuki', { cpuPercent: 20, memPercent: 86 }, 0).mode, 'beam_shield');
+
+  // Extended low-load idle (60s, 5% CPU) -> sleep standby
+  assert.equal(resolveUnitReaction('strike_freedom', { cpuPercent: 5, memPercent: 40 }, 60).mode, 'sleep');
+  assert.equal(resolveUnitReaction('infinite_justice', { cpuPercent: 5, memPercent: 40 }, 60).mode, 'sleep');
+  assert.equal(resolveUnitReaction('akatsuki', { cpuPercent: 5, memPercent: 40 }, 60).mode, 'sleep');
 });

@@ -139,9 +139,10 @@
           </div>
           <div class="toggle-list">
             <label class="toggle-item">
-              <span>Auto-react to CPU/RAM spikes</span>
+              <span>Auto-react (per-unit CPU/RAM/Idle)</span>
               <input type="checkbox" id="chk-auto-react" checked />
             </label>
+            <div class="auto-status-line" id="auto-react-status">Auto: Nominal</div>
             <label class="toggle-item">
               <span>Desktop edge patrol</span>
               <input type="checkbox" id="chk-patrol-move" />
@@ -196,6 +197,7 @@
     </div>
 
     <script src="gundam.js"></script>
+    <script src="reactiveEngine.js"></script>
     <script src="app.js"></script>
   </body>
 </html>

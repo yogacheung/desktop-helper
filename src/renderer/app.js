@@ -27,6 +27,9 @@
     ramHistory: [],
     speechTimeout: null,
     lastAlertAt: 0,
+    lastActivityAt: Date.now(),
+    manualOverrideUntil: 0,
+    lastTelemetry: null,
     ignoreMouse: true,
   };
 
@@ -69,9 +72,14 @@
   function setUnit(unitId, announce = true) {
     if (!window.GUNDAM_ROSTER[unitId]) return;
     state.unitId = unitId;
+    state.autoOverrideMode = null;
+    state.manualOverrideUntil = 0;
     gundam.setUnit(unitId);
     syncUnitUI();
     savePrefs();
+    if (state.lastTelemetry) {
+      handleTelemetry(state.lastTelemetry);
+    }
     if (announce) {
       const u = window.GUNDAM_ROSTER[unitId];
       say(`${u.fullName} — ${u.pilot}, launching!`, 3200);
@@ -100,9 +108,14 @@
     });
   }
 
-  function setAnimationMode(mode, announce = false) {
+  function setAnimationMode(mode, announce = false, isManual = true) {
     state.manualMode = mode;
-    state.autoOverrideMode = null;
+    if (isManual) {
+      state.autoOverrideMode = null;
+      // Give manual selections a 12-second grace period before auto-react resumes
+      state.manualOverrideUntil = Date.now() + 12000;
+      state.lastActivityAt = Date.now();
+    }
     gundam.setMode(mode);
     syncAnimButtons(mode);
     if (announce) {
@@ -369,33 +382,43 @@
     if (state.ramHistory.length > 30) state.ramHistory.shift();
     renderSparkline(document.getElementById('cpu-spark-line'), state.cpuHistory);
     renderSparkline(document.getElementById('ram-spark-line'), state.ramHistory);
+    state.lastTelemetry = data;
 
-    // Smart Auto-Reaction to system load
-    if (state.autoReact && state.manualMode !== 'sleep') {
-      const now = Date.now();
-      if (cpu >= 82) {
-        if (state.autoOverrideMode !== 'full_burst') {
-          state.autoOverrideMode = 'full_burst';
-          gundam.setMode('full_burst');
-          if (now - state.lastAlertAt > 25000) {
-            state.lastAlertAt = now;
-            say(`CPU spike (${cpu}%)! Engaging HiMAT Full Burst!`, 3600);
-          }
+    // Per-Gundam Auto-Reaction to Idle, CPU %, RAM %, and Battery
+    const autoStatusEl = document.getElementById('auto-react-status');
+    const now = Date.now();
+    if (cpu >= 25 || ram >= 72) {
+      state.lastActivityAt = now;
+    }
+
+    if (state.autoReact && typeof window.resolveUnitReaction === 'function') {
+      if (now < state.manualOverrideUntil) {
+        if (autoStatusEl) {
+          const left = Math.ceil((state.manualOverrideUntil - now) / 1000);
+          autoStatusEl.textContent = `Manual lock (${left}s) • ${gundam.mode}`;
         }
-      } else if (ram >= 88 || (data.hasBattery && !data.batteryCharging && data.batteryPercent <= 18)) {
-        if (state.autoOverrideMode !== 'beam_shield') {
-          state.autoOverrideMode = 'beam_shield';
-          gundam.setMode('beam_shield');
-          if (now - state.lastAlertAt > 25000) {
-            state.lastAlertAt = now;
-            const reason = ram >= 88 ? `RAM pressure (${ram}%)` : `Low battery (${data.batteryPercent}%)`;
-            say(`${reason}! Raising MX2200 Beam Shields.`, 3600);
-          }
-        }
-      } else if (state.autoOverrideMode) {
-        state.autoOverrideMode = null;
-        gundam.setMode(state.manualMode);
+        return;
       }
+
+      const idleSec = Math.floor((now - state.lastActivityAt) / 1000);
+      const reaction = window.resolveUnitReaction(state.unitId, data, idleSec);
+
+      if (autoStatusEl) {
+        const unitCode = window.GUNDAM_ROSTER[state.unitId]?.code || 'UNIT';
+        autoStatusEl.textContent = `Auto: ${unitCode} → ${reaction.mode} (${reaction.reason})`;
+      }
+
+      if (reaction.mode !== state.autoOverrideMode) {
+        state.autoOverrideMode = reaction.mode;
+        gundam.setMode(reaction.mode);
+        syncAnimButtons(reaction.mode);
+        if (reaction.quip && now - state.lastAlertAt > 12000) {
+          state.lastAlertAt = now;
+          say(reaction.quip, 3400);
+        }
+      }
+    } else if (autoStatusEl) {
+      autoStatusEl.textContent = 'Auto-react paused (manual mode)';
     }
   }
 
