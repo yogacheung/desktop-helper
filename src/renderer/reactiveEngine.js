@@ -172,6 +172,94 @@ const REACTIVE_PROFILES = {
       return { mode: 'idle', reason: 'Nominal', quip: null };
     },
   },
+
+  kira: {
+    name: 'Kira Yamato',
+    resolve(cpu, ram, idleSec, lowBattery) {
+      if (cpu >= 78) {
+        return {
+          mode: 'overdrive',
+          reason: `High CPU (${Math.round(cpu)}%)`,
+          quip: `SEED focus active! Handling ${Math.round(cpu)}% CPU load together!`,
+        };
+      }
+      if (ram >= 80 || lowBattery) {
+        return {
+          mode: 'beam_shield',
+          reason: lowBattery ? 'Low battery' : `High RAM (${Math.round(ram)}%)`,
+          quip: lowBattery
+            ? 'Battery is running low — might want to plug in soon!'
+            : `Memory is at ${Math.round(ram)}% — I'll keep watch!`,
+        };
+      }
+      if (cpu >= 40) {
+        return {
+          mode: 'radar_scan',
+          reason: `Active CPU (${Math.round(cpu)}%)`,
+          quip: `Monitoring system telemetry (${Math.round(cpu)}% CPU).`,
+        };
+      }
+      if (cpu < 10 && ram < 65 && idleSec >= 45) {
+        return {
+          mode: 'sleep',
+          reason: 'Extended low load',
+          quip: 'Everything is calm. Taking a quick breather...',
+        };
+      }
+      if (cpu < 22 && idleSec >= 20 && Math.floor(idleSec / 20) % 3 === 1) {
+        return {
+          mode: 'salute',
+          reason: 'Friendly check-in',
+          quip: 'All clear! Let me know if you need Strike Freedom.',
+        };
+      }
+      return { mode: 'idle', reason: 'Nominal', quip: null };
+    },
+  },
+
+  lacus: {
+    name: 'Lacus Clyne',
+    resolve(cpu, ram, idleSec, lowBattery) {
+      if (cpu >= 75) {
+        return {
+          mode: 'full_burst',
+          reason: `High CPU (${Math.round(cpu)}%)`,
+          quip: `Singing a song of courage for ${Math.round(cpu)}% CPU! ♪`,
+        };
+      }
+      if (ram >= 80 || lowBattery) {
+        return {
+          mode: 'beam_shield',
+          reason: lowBattery ? 'Low battery' : `High RAM (${Math.round(ram)}%)`,
+          quip: lowBattery
+            ? 'Haro says battery is getting sleepy! Please recharge.'
+            : `RAM is busy (${Math.round(ram)}%) — sending calming harmony. ♫`,
+        };
+      }
+      if (cpu >= 38) {
+        return {
+          mode: 'dragoon_orbit',
+          reason: `Active CPU (${Math.round(cpu)}%)`,
+          quip: `Pink Haros are orbiting to cheer you on! (${Math.round(cpu)}% CPU)`,
+        };
+      }
+      if (cpu < 10 && ram < 65 && idleSec >= 45) {
+        return {
+          mode: 'sleep',
+          reason: 'Extended low load',
+          quip: 'Peaceful silence... Haro and I will rest gently.',
+        };
+      }
+      if (cpu < 22 && idleSec >= 18 && Math.floor(idleSec / 18) % 3 === 1) {
+        return {
+          mode: 'salute',
+          reason: 'Melody cheer',
+          quip: 'You are doing wonderfully today! ♪',
+        };
+      }
+      return { mode: 'idle', reason: 'Nominal', quip: null };
+    },
+  },
 };
 
 function resolveUnitReaction(unitId, telemetry, idleSec = 0) {

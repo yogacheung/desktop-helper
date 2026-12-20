@@ -12,7 +12,7 @@
 
   const STORAGE_KEY_TASKS = 'sf_tactical_tasks_v1';
   const STORAGE_KEY_PREFS = 'sf_prefs_v1';
-  const UNIT_ORDER = ['strike_freedom', 'infinite_justice', 'akatsuki'];
+  const UNIT_ORDER = ['strike_freedom', 'infinite_justice', 'akatsuki', 'kira', 'lacus'];
 
   const state = {
     hudOpen: false,
@@ -618,9 +618,59 @@
     api.moveWindow(nextX, bounds.y);
   }
 
+  // --- GitHub Release Update Checker ---
+  const btnUpdate = document.getElementById('btn-check-update');
+  let latestUpdateInfo = null;
+
+  function applyUpdateStatus(info, announce = false) {
+    if (!info || !btnUpdate) return;
+    latestUpdateInfo = info;
+    if (info.ok && info.hasUpdate) {
+      btnUpdate.classList.add('available');
+      btnUpdate.textContent = `Update v${info.latestVersion} ↓`;
+      btnUpdate.title = info.assetName
+        ? `Download ${info.assetName} from GitHub Releases`
+        : `Open GitHub Release v${info.latestVersion}`;
+      if (announce) {
+        say(`New update v${info.latestVersion} available on GitHub!`, 4200);
+      }
+    } else if (info.ok) {
+      btnUpdate.classList.remove('available');
+      btnUpdate.textContent = `v${info.currentVersion} ✓`;
+      btnUpdate.title = 'Up to date with GitHub Releases (click to re-check)';
+      if (announce) {
+        say(`Already on latest version (v${info.currentVersion}).`, 2600);
+      }
+    } else if (announce) {
+      say('Could not reach GitHub Releases right now.', 2800);
+    }
+  }
+
+  if (api && typeof api.getAppVersion === 'function' && btnUpdate) {
+    api.getAppVersion().then((v) => {
+      if (v) btnUpdate.textContent = `v${v}`;
+    });
+  }
+
+  if (btnUpdate) {
+    btnUpdate.addEventListener('click', async () => {
+      if (!api) return;
+      if (latestUpdateInfo && latestUpdateInfo.hasUpdate && latestUpdateInfo.downloadUrl) {
+        api.openExternalUrl(latestUpdateInfo.downloadUrl);
+        return;
+      }
+      btnUpdate.textContent = 'Checking...';
+      const res = await api.checkForUpdates();
+      applyUpdateStatus(res, true);
+    });
+  }
+
   // --- Electron IPC Wiring (or browser preview fallback) ---
   if (api) {
     api.onTelemetry(handleTelemetry);
+    if (typeof api.onUpdateStatus === 'function') {
+      api.onUpdateStatus((info) => applyUpdateStatus(info, Boolean(info?.hasUpdate)));
+    }
     api.onCommand(({ type, payload }) => {
       if (type === 'toggle-hud') {
         toggleHud();

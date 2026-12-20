@@ -14,6 +14,9 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
   setAlwaysOnTop: (enabled) => ipcRenderer.send('window:set-always-on-top', Boolean(enabled)),
   getAutoLaunch: () => ipcRenderer.invoke('app:get-auto-launch'),
   setAutoLaunch: (enabled) => ipcRenderer.invoke('app:set-auto-launch', Boolean(enabled)),
+  getAppVersion: () => ipcRenderer.invoke('app:get-version'),
+  checkForUpdates: () => ipcRenderer.invoke('app:check-updates'),
+  openExternalUrl: (url) => ipcRenderer.invoke('app:open-external', String(url || '')),
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
   quit: () => ipcRenderer.send('app:quit'),
   onTelemetry: (callback) => {
@@ -25,5 +28,10 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
     const handler = (_event, cmd) => callback(cmd);
     ipcRenderer.on('app:command', handler);
     return () => ipcRenderer.removeListener('app:command', handler);
+  },
+  onUpdateStatus: (callback) => {
+    const handler = (_event, info) => callback(info);
+    ipcRenderer.on('app:update-status', handler);
+    return () => ipcRenderer.removeListener('app:update-status', handler);
   },
 });

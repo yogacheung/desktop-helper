@@ -8,12 +8,14 @@ const {
   screen,
   Notification,
   globalShortcut,
+  shell,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { SystemMonitor } = require('./systemMonitor');
 const { createStrikeFreedomTrayPng } = require('./trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('./autoLaunch');
+const { checkForGithubUpdate } = require('./updater');
 
 // Linux transparency fix: ensure ARGB visuals are enabled before app ready
 if (process.platform === 'linux') {
@@ -160,11 +162,14 @@ function buildTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: 'Mobile Suit Unit',
+      label: 'Character / Mobile Suit',
       submenu: [
-        { label: 'ZGMF-X20A Strike Freedom (Kira)', click: () => sendCommand('set-unit', { unitId: 'strike_freedom' }) },
-        { label: 'ZGMF-X19A Infinite Justice (Athrun)', click: () => sendCommand('set-unit', { unitId: 'infinite_justice' }) },
-        { label: 'ORB-01 Akatsuki Shiranui (Mu)', click: () => sendCommand('set-unit', { unitId: 'akatsuki' }) },
+        { label: 'ZGMF-X20A Strike Freedom (Mecha)', click: () => sendCommand('set-unit', { unitId: 'strike_freedom' }) },
+        { label: 'ZGMF-X19A Infinite Justice (Mecha)', click: () => sendCommand('set-unit', { unitId: 'infinite_justice' }) },
+        { label: 'ORB-01 Akatsuki Shiranui (Mecha)', click: () => sendCommand('set-unit', { unitId: 'akatsuki' }) },
+        { type: 'separator' },
+        { label: 'Kira Yamato (Pilot)', click: () => sendCommand('set-unit', { unitId: 'kira' }) },
+        { label: 'Lacus Clyne & Haro (Pilot)', click: () => sendCommand('set-unit', { unitId: 'lacus' }) },
       ],
     },
     {
@@ -223,9 +228,18 @@ function buildTrayMenu() {
         saveWindowPosition(pos.x, pos.y);
       },
     },
+    {
+      label: `Check for Updates (v${app.getVersion()})`,
+      click: async () => {
+        const result = await runUpdateCheck(true);
+        if (result.hasUpdate && result.downloadUrl) {
+          shell.openExternal(result.downloadUrl);
+        }
+      },
+    },
     { type: 'separator' },
     {
-      label: 'Quit Strike Freedom Helper',
+      label: 'Quit Gundam Desktop Helper',
       click: () => app.quit(),
     },
   ]);
@@ -314,6 +328,19 @@ function registerIpc() {
     return active;
   });
 
+  ipcMain.handle('app:get-version', () => app.getVersion());
+
+  ipcMain.handle('app:check-updates', async () => {
+    return runUpdateCheck(false);
+  });
+
+  ipcMain.handle('app:open-external', (_event, url) => {
+    if (typeof url === 'string' && /^https:\/\/github\.com\/yogacheung\/desktop-helper(\/|$)/i.test(url)) {
+      return shell.openExternal(url);
+    }
+    return false;
+  });
+
   ipcMain.on('app:notify', (_event, { title, body }) => {
     if (Notification.isSupported()) {
       new Notification({ title: String(title || 'Strike Freedom'), body: String(body || '') }).show();
@@ -323,6 +350,29 @@ function registerIpc() {
   ipcMain.on('app:quit', () => {
     app.quit();
   });
+}
+
+async function runUpdateCheck(notifyWhenUpToDate = false) {
+  const result = await checkForGithubUpdate(app.getVersion(), process.platform, process.arch);
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('app:update-status', result);
+  }
+  if (result.ok && result.hasUpdate && Notification.isSupported()) {
+    new Notification({
+      title: `Update Available: v${result.latestVersion}`,
+      body: result.assetName
+        ? `Ready for ${process.platform}: ${result.assetName}`
+        : 'Click the update badge in the HUD to download from GitHub.',
+    }).show();
+  } else if (notifyWhenUpToDate && Notification.isSupported()) {
+    new Notification({
+      title: 'Gundam Desktop Helper',
+      body: result.ok
+        ? `You are up to date (v${result.currentVersion}).`
+        : `Update check failed: ${result.error}`,
+    }).show();
+  }
+  return result;
 }
 
 // Single-instance lock for clean cross-platform behavior
@@ -345,6 +395,11 @@ if (!gotLock) {
     createMainWindow();
     createTray();
     startTelemetryLoop();
+
+    // Silent GitHub Release update check 6 seconds after launch
+    setTimeout(() => {
+      runUpdateCheck(false).catch(() => {});
+    }, 6000);
 
     globalShortcut.register('CommandOrControl+Shift+G', () => {
       sendCommand('toggle-hud');

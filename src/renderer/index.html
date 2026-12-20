@@ -45,6 +45,7 @@
             <button class="hud-tab" data-tab="tasks" role="tab" aria-selected="false">TASKS</button>
           </div>
           <div class="hud-meta">
+            <button id="btn-check-update" class="update-btn" title="Check GitHub for updates">v1.1.0</button>
             <span id="hud-os-badge" class="os-badge">OS</span>
             <button id="btn-close-hud" class="icon-btn" title="Collapse HUD">✕</button>
           </div>
@@ -98,26 +99,38 @@
           </div>
         </div>
 
-        <!-- TAB 2: MOBILE SUIT ROSTER -->
+        <!-- TAB 2: MOBILE SUIT & PILOT ROSTER -->
         <div class="hud-panel" id="panel-units">
           <div class="unit-grid">
             <button class="unit-card active" data-unit="strike_freedom">
               <img src="assets/sprites/idle.png" alt="Strike Freedom" />
               <span class="unit-code">ZGMF-X20A</span>
               <strong>Strike Freedom</strong>
-              <small>Kira Yamato</small>
+              <small>Mecha</small>
             </button>
             <button class="unit-card" data-unit="infinite_justice">
               <img src="assets/sprites/ij_idle.png" alt="Infinite Justice" />
               <span class="unit-code rose">ZGMF-X19A</span>
               <strong>Infinite Justice</strong>
-              <small>Athrun Zala</small>
+              <small>Mecha</small>
             </button>
             <button class="unit-card" data-unit="akatsuki">
               <img src="assets/sprites/akatsuki_idle.png" alt="Akatsuki" />
               <span class="unit-code gold">ORB-01</span>
               <strong>Akatsuki</strong>
-              <small>Mu La Flaga</small>
+              <small>Mecha</small>
+            </button>
+            <button class="unit-card" data-unit="kira">
+              <img src="assets/sprites/kira_idle.png" alt="Kira Yamato" />
+              <span class="unit-code indigo">COMMANDER</span>
+              <strong>Kira Yamato</strong>
+              <small>Pilot</small>
+            </button>
+            <button class="unit-card" data-unit="lacus">
+              <img src="assets/sprites/lacus_idle.png" alt="Lacus Clyne" />
+              <span class="unit-code pink">ETERNAL</span>
+              <strong>Lacus Clyne</strong>
+              <small>Pilot &amp; Haro</small>
             </button>
           </div>
         </div>

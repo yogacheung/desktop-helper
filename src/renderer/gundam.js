@@ -113,6 +113,70 @@ const UNIT_ROSTER = {
       'Beam reflection field at maximum efficiency.',
     ],
   },
+  kira: {
+    id: 'kira',
+    code: 'KIRA',
+    name: 'Kira Yamato',
+    fullName: 'Kira Yamato (Commander)',
+    pilot: 'Strike Freedom Pilot',
+    isHuman: true,
+    accent: '#818CF8',
+    secondary: '#38BDF8',
+    beamPrimary: '#38BDF8',
+    beamSecondary: '#A78BFA',
+    saberColor: '#38BDF8',
+    shieldColor: [129, 140, 248],
+    wingsColor: [129, 140, 248],
+    wingsCore: [238, 242, 255],
+    podBody: '#1E3A8A',
+    podTrim: '#FDE047',
+    podStripe: '#38BDF8',
+    sprites: {
+      idle: 'assets/sprites/kira_idle.png',
+      patrol: 'assets/sprites/kira_idle.png',
+      full_burst: 'assets/sprites/kira_idle.png',
+      beam_shield: 'assets/sprites/kira_idle.png',
+      sleep: 'assets/sprites/kira_idle.png',
+    },
+    quips: [
+      'Kira Yamato here — all systems look peaceful!',
+      'Take a deep breath, we can handle any workload together.',
+      'Strike Freedom is docked and ready if CPU spikes!',
+      'Stay hydrated and keep up the great work!',
+    ],
+  },
+  lacus: {
+    id: 'lacus',
+    code: 'LACUS',
+    name: 'Lacus Clyne',
+    fullName: 'Lacus Clyne & Pink Haro',
+    pilot: 'Eternal Commander',
+    isHuman: true,
+    accent: '#F472B6',
+    secondary: '#FDE047',
+    beamPrimary: '#F472B6',
+    beamSecondary: '#22D3EE',
+    saberColor: '#F472B6',
+    shieldColor: [244, 114, 182],
+    wingsColor: [244, 114, 182],
+    wingsCore: [255, 241, 242],
+    podBody: '#F472B6',
+    podTrim: '#FEF08A',
+    podStripe: '#EC4899',
+    sprites: {
+      idle: 'assets/sprites/lacus_idle.png',
+      patrol: 'assets/sprites/lacus_idle.png',
+      full_burst: 'assets/sprites/lacus_idle.png',
+      beam_shield: 'assets/sprites/lacus_idle.png',
+      sleep: 'assets/sprites/lacus_idle.png',
+    },
+    quips: [
+      'Lacus Clyne & Haro are cheering you on! ♪',
+      'Pink Haro says: "CPU nominal! Good job, good job!"',
+      'Remember to rest your eyes during long missions.',
+      'May a gentle melody guide your focus today. ♫',
+    ],
+  },
 };
 
 function lerp(a, b, t) {
@@ -367,6 +431,21 @@ class StrikeFreedomRenderer {
           size: 12 + Math.random() * 4,
         });
       }
+    } else if (this.unitId === 'lacus' && (this.mode === 'full_burst' || this.mode === 'overdrive' || this.mode === 'salute' || Math.random() < 0.25)) {
+      const noteRate = this.mode === 'idle' ? 1.8 : 9;
+      if (Math.random() < clampedDt * noteRate) {
+        this.spawnParticle({
+          type: 'music_note',
+          glyph: Math.random() < 0.5 ? '♪' : '♫',
+          x: this.center.x + (Math.random() - 0.5) * 90 * this.scale,
+          y: this.center.y + (Math.random() - 0.5) * 60 * this.scale,
+          vx: (Math.random() - 0.5) * 24,
+          vy: -30 - Math.random() * 24,
+          life: 0,
+          maxLife: 1.6 + Math.random() * 0.5,
+          size: 13 + Math.random() * 5,
+        });
+      }
     } else if (this.mode === 'overdrive') {
       if (Math.random() < clampedDt * 34) {
         const rx = (Math.random() - 0.5) * 140 * this.scale;
@@ -546,6 +625,20 @@ class StrikeFreedomRenderer {
     const power = this.rig.wingsOfLight * (0.82 + Math.sin(t * 9) * 0.12);
     const [wr, wg, wb] = this.unit.wingsColor;
     const [cr, cg, cb] = this.unit.wingsCore;
+
+    if (this.unit.isHuman) {
+      const haloR = 104 * (0.94 + Math.sin(t * 4.5) * 0.06);
+      const grad = ctx.createRadialGradient(0, -10, 12, 0, -10, haloR);
+      grad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.38 * power})`);
+      grad.addColorStop(0.5, `rgba(${wr}, ${wg}, ${wb}, ${0.24 * power})`);
+      grad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.arc(0, -10, haloR, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
 
     if (this.unitId === 'infinite_justice') {
       // Soft Fatum-01 backpack reactor glow
@@ -820,6 +913,21 @@ class StrikeFreedomRenderer {
       ctx.restore();
     };
 
+    if (this.unit.isHuman) {
+      const [wr, wg, wb] = this.unit.wingsColor;
+      for (let k = 0; k < 2; k += 1) {
+        const phase = (t * 1.6 + k * 0.5) % 1;
+        const r = 24 + phase * 92;
+        ctx.strokeStyle = `rgba(${wr}, ${wg}, ${wb}, ${(1 - phase) * 0.72 * power})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(0, -12, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
     if (this.unitId === 'infinite_justice') {
       // Infinite Justice (X19A): MA-M1911 Rifle muzzle + Twin Fatum-01 backpack cannons
       drawBeam(-89, 55, -205, 124, 4.8, '#34D399');
@@ -868,14 +976,16 @@ class StrikeFreedomRenderer {
     const pulse = 0.88 + Math.sin(t * 10) * 0.12;
     const [sr, sg, sb] = this.unit.shieldColor;
     const positions =
-      this.unitId === 'infinite_justice'
-        ? [{ x: 46, y: -12, rot: 0.12 }]
-        : this.unitId === 'akatsuki'
-          ? [{ x: 62, y: -14, rot: 0.18 }]
-          : [
-              { x: -58, y: -24, rot: -0.22 },
-              { x: 64, y: -26, rot: 0.22 },
-            ];
+      this.unit.isHuman
+        ? [{ x: 0, y: -6, rot: 0 }]
+        : this.unitId === 'infinite_justice'
+          ? [{ x: 46, y: -12, rot: 0.12 }]
+          : this.unitId === 'akatsuki'
+            ? [{ x: 62, y: -14, rot: 0.18 }]
+            : [
+                { x: -58, y: -24, rot: -0.22 },
+                { x: 64, y: -26, rot: 0.22 },
+              ];
 
     for (const pos of positions) {
       ctx.save();
@@ -942,26 +1052,41 @@ class StrikeFreedomRenderer {
       ctx.arc(-18, 0, 16, 0, Math.PI * 2);
       ctx.fill();
 
-      ctx.fillStyle = this.unit.podBody;
-      ctx.strokeStyle = this.unit.podTrim;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(-16, -4.5);
-      ctx.lineTo(14, -3.5);
-      ctx.lineTo(22, 0);
-      ctx.lineTo(14, 3.5);
-      ctx.lineTo(-16, 4.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
+      if (this.unitId === 'lacus') {
+        ctx.fillStyle = '#F472B6';
+        ctx.strokeStyle = '#831843';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#FEF08A';
+        ctx.beginPath();
+        ctx.arc(-3, -1, 1.8, 0, Math.PI * 2);
+        ctx.arc(3, -1, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = this.unit.podBody;
+        ctx.strokeStyle = this.unit.podTrim;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(-16, -4.5);
+        ctx.lineTo(14, -3.5);
+        ctx.lineTo(22, 0);
+        ctx.lineTo(14, 3.5);
+        ctx.lineTo(-16, 4.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
 
-      ctx.fillStyle = this.unit.podStripe;
-      ctx.fillRect(-10, -2, 20, 4);
+        ctx.fillStyle = this.unit.podStripe;
+        ctx.fillRect(-10, -2, 20, 4);
 
-      ctx.fillStyle = '#6EE7B7';
-      ctx.beginPath();
-      ctx.arc(19, 0, 2.7, 0, Math.PI * 2);
-      ctx.fill();
+        ctx.fillStyle = '#6EE7B7';
+        ctx.beginPath();
+        ctx.arc(19, 0, 2.7, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     }
   }
@@ -991,6 +1116,10 @@ class StrikeFreedomRenderer {
         ctx.font = `700 ${Math.round(p.size)}px system-ui, -apple-system, sans-serif`;
         ctx.fillStyle = `rgba(125, 211, 252, ${alpha * 0.92})`;
         ctx.fillText('Z', p.x, p.y);
+      } else if (p.type === 'music_note') {
+        ctx.font = `700 ${Math.round(p.size)}px system-ui, -apple-system, sans-serif`;
+        ctx.fillStyle = `rgba(244, 114, 182, ${alpha * 0.95})`;
+        ctx.fillText(p.glyph || '♪', p.x, p.y);
       } else if (p.type === 'gold_spark' || p.type === 'overdrive_mote') {
         ctx.fillStyle = p.type === 'overdrive_mote' ? `rgba(253, 224, 71, ${alpha * 0.9})` : `rgba(253, 224, 71, ${alpha})`;
         ctx.beginPath();

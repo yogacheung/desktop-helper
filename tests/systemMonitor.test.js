@@ -4,6 +4,7 @@ const { SystemMonitor } = require('../src/main/systemMonitor');
 const { createStrikeFreedomTrayPng } = require('../src/main/trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('../src/main/autoLaunch');
 const { resolveUnitReaction } = require('../src/renderer/reactiveEngine');
+const { compareSemver, matchReleaseAsset } = require('../src/main/updater');
 
 test('SystemMonitor returns valid cross-platform CPU, RAM, and metadata', async () => {
   const monitor = new SystemMonitor();
@@ -64,4 +65,27 @@ test('resolveUnitReaction triggers distinct animations per Gundam for idle, CPU,
   assert.equal(resolveUnitReaction('strike_freedom', { cpuPercent: 5, memPercent: 40 }, 60).mode, 'sleep');
   assert.equal(resolveUnitReaction('infinite_justice', { cpuPercent: 5, memPercent: 40 }, 60).mode, 'sleep');
   assert.equal(resolveUnitReaction('akatsuki', { cpuPercent: 5, memPercent: 40 }, 60).mode, 'sleep');
+});
+
+test('updater compares semver tags and matches OS/arch GitHub release assets', () => {
+  assert.equal(compareSemver('v1.1.0', '1.0.2'), 1);
+  assert.equal(compareSemver('v1.0.2', '1.0.2'), 0);
+  assert.equal(compareSemver('v1.0.1', '1.1.0'), -1);
+
+  const sampleAssets = [
+    { name: 'Gundam-Desktop-Helper-1.1.0-arm64.dmg', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.1.0/mac-arm64.dmg' },
+    { name: 'Gundam-Desktop-Helper-1.1.0-arm64.dmg.blockmap', browser_download_url: 'https://example.com/blockmap' },
+    { name: 'Gundam-Desktop-Helper-Setup-1.1.0.exe', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.1.0/win.exe' },
+    { name: 'Gundam-Desktop-Helper-1.1.0.AppImage', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.1.0/linux.AppImage' },
+  ];
+
+  assert.equal(matchReleaseAsset(sampleAssets, 'darwin', 'arm64').name, 'Gundam-Desktop-Helper-1.1.0-arm64.dmg');
+  assert.equal(matchReleaseAsset(sampleAssets, 'win32', 'x64').name, 'Gundam-Desktop-Helper-Setup-1.1.0.exe');
+  assert.equal(matchReleaseAsset(sampleAssets, 'linux', 'x64').name, 'Gundam-Desktop-Helper-1.1.0.AppImage');
+});
+
+test('human characters (Kira & Lacus) have distinct reactive animations', () => {
+  assert.equal(resolveUnitReaction('kira', { cpuPercent: 80, memPercent: 40 }, 0).mode, 'overdrive');
+  assert.equal(resolveUnitReaction('lacus', { cpuPercent: 80, memPercent: 40 }, 0).mode, 'full_burst');
+  assert.equal(resolveUnitReaction('lacus', { cpuPercent: 45, memPercent: 40 }, 0).mode, 'dragoon_orbit');
 });
