@@ -246,13 +246,20 @@ function buildTrayMenu() {
 }
 
 function createTray() {
-  const pngBuffer = createStrikeFreedomTrayPng(32);
-  let icon = nativeImage.createFromBuffer(pngBuffer);
+  const headIconPath = path.join(__dirname, 'assets', 'tray-icon.png');
+  let icon;
+  if (fs.existsSync(headIconPath)) {
+    icon = nativeImage.createFromPath(headIconPath);
+  } else {
+    icon = nativeImage.createFromBuffer(createStrikeFreedomTrayPng(32));
+  }
   if (process.platform === 'darwin') {
-    icon = icon.resize({ width: 18, height: 18 });
+    icon = icon.resize({ width: 20, height: 20, quality: 'best' });
+  } else {
+    icon = icon.resize({ width: 32, height: 32, quality: 'best' });
   }
   tray = new Tray(icon);
-  tray.setToolTip('ZGMF-X20A Strike Freedom Desktop Helper');
+  tray.setToolTip('Gundam Desktop Helper — ZGMF-X20A Strike Freedom');
   tray.setContextMenu(buildTrayMenu());
   tray.on('double-click', () => {
     if (!mainWindow) return;
