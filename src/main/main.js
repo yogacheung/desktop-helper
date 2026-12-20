@@ -16,6 +16,7 @@ const { SystemMonitor } = require('./systemMonitor');
 const { createStrikeFreedomTrayPng } = require('./trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('./autoLaunch');
 const { checkForGithubUpdate } = require('./updater');
+const { getCharacterCatalog } = require('../shared/characterCatalog');
 
 // Linux transparency fix: ensure ARGB visuals are enabled before app ready
 if (process.platform === 'linux') {
@@ -30,6 +31,7 @@ let tray = null;
 let monitorTimer = null;
 let isAlwaysOnTop = true;
 let isClickThroughLocked = false;
+let currentUnitId = 'strike_freedom';
 const systemMonitor = new SystemMonitor();
 
 function getStateFilePath() {
@@ -138,10 +140,19 @@ function createMainWindow() {
   });
 }
 
+function setActiveUnitFromMain(unitId) {
+  currentUnitId = getCharacterCatalog(unitId).id;
+  if (tray) {
+    tray.setToolTip(`Gundam Desktop Helper — ${getCharacterCatalog(currentUnitId).title}`);
+    tray.setContextMenu(buildTrayMenu());
+  }
+}
+
 function buildTrayMenu() {
+  const catalog = getCharacterCatalog(currentUnitId);
   return Menu.buildFromTemplate([
     {
-      label: 'ZGMF-X20A Strike Freedom',
+      label: catalog.title,
       enabled: false,
     },
     { type: 'separator' },
@@ -164,29 +175,60 @@ function buildTrayMenu() {
     {
       label: 'Character / Mobile Suit',
       submenu: [
-        { label: 'ZGMF-X20A Strike Freedom (Mecha)', click: () => sendCommand('set-unit', { unitId: 'strike_freedom' }) },
-        { label: 'ZGMF-X19A Infinite Justice (Mecha)', click: () => sendCommand('set-unit', { unitId: 'infinite_justice' }) },
-        { label: 'ORB-01 Akatsuki Shiranui (Mecha)', click: () => sendCommand('set-unit', { unitId: 'akatsuki' }) },
+        {
+          label: 'ZGMF-X20A Strike Freedom (Mecha)',
+          type: 'radio',
+          checked: currentUnitId === 'strike_freedom',
+          click: () => {
+            setActiveUnitFromMain('strike_freedom');
+            sendCommand('set-unit', { unitId: 'strike_freedom' });
+          },
+        },
+        {
+          label: 'ZGMF-X19A Infinite Justice (Mecha)',
+          type: 'radio',
+          checked: currentUnitId === 'infinite_justice',
+          click: () => {
+            setActiveUnitFromMain('infinite_justice');
+            sendCommand('set-unit', { unitId: 'infinite_justice' });
+          },
+        },
+        {
+          label: 'ORB-01 Akatsuki Shiranui (Mecha)',
+          type: 'radio',
+          checked: currentUnitId === 'akatsuki',
+          click: () => {
+            setActiveUnitFromMain('akatsuki');
+            sendCommand('set-unit', { unitId: 'akatsuki' });
+          },
+        },
         { type: 'separator' },
-        { label: 'Kira Yamato (Pilot)', click: () => sendCommand('set-unit', { unitId: 'kira' }) },
-        { label: 'Lacus Clyne & Haro (Pilot)', click: () => sendCommand('set-unit', { unitId: 'lacus' }) },
+        {
+          label: 'Kira Yamato (Pilot)',
+          type: 'radio',
+          checked: currentUnitId === 'kira',
+          click: () => {
+            setActiveUnitFromMain('kira');
+            sendCommand('set-unit', { unitId: 'kira' });
+          },
+        },
+        {
+          label: 'Lacus Clyne & Haro (Pilot)',
+          type: 'radio',
+          checked: currentUnitId === 'lacus',
+          click: () => {
+            setActiveUnitFromMain('lacus');
+            sendCommand('set-unit', { unitId: 'lacus' });
+          },
+        },
       ],
     },
     {
       label: 'Animations',
-      submenu: [
-        { label: 'Hover Ready (Idle)', click: () => sendCommand('set-animation', { mode: 'idle' }) },
-        { label: 'High-Mobility Cruise', click: () => sendCommand('set-animation', { mode: 'patrol' }) },
-        { label: 'HiMAT Full Burst Mode', click: () => sendCommand('set-animation', { mode: 'full_burst' }) },
-        { label: 'Super DRAGOON Orbit', click: () => sendCommand('set-animation', { mode: 'dragoon_orbit' }) },
-        { label: 'MX2200 Beam Shield', click: () => sendCommand('set-animation', { mode: 'beam_shield' }) },
-        { label: 'Twin Beam Saber Slash', click: () => sendCommand('set-animation', { mode: 'beam_saber' }) },
-        { label: 'SEED Mode Overdrive', click: () => sendCommand('set-animation', { mode: 'overdrive' }) },
-        { label: 'Tactical Radar Scan', click: () => sendCommand('set-animation', { mode: 'radar_scan' }) },
-        { label: 'Evasive Barrel Roll', click: () => sendCommand('set-animation', { mode: 'barrel_roll' }) },
-        { label: 'Salute', click: () => sendCommand('set-animation', { mode: 'salute' }) },
-        { label: 'Standby / Sleep', click: () => sendCommand('set-animation', { mode: 'sleep' }) },
-      ],
+      submenu: catalog.animations.map((anim) => ({
+        label: anim.trayLabel,
+        click: () => sendCommand('set-animation', { mode: anim.mode }),
+      })),
     },
     { type: 'separator' },
     {
@@ -346,6 +388,10 @@ function registerIpc() {
       return shell.openExternal(url);
     }
     return false;
+  });
+
+  ipcMain.on('app:unit-changed', (_event, unitId) => {
+    setActiveUnitFromMain(unitId);
   });
 
   ipcMain.on('app:notify', (_event, { title, body }) => {

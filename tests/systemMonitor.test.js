@@ -5,6 +5,7 @@ const { createStrikeFreedomTrayPng } = require('../src/main/trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('../src/main/autoLaunch');
 const { resolveUnitReaction } = require('../src/renderer/reactiveEngine');
 const { compareSemver, matchReleaseAsset } = require('../src/main/updater');
+const { getCharacterCatalog } = require('../src/shared/characterCatalog');
 
 test('SystemMonitor returns valid cross-platform CPU, RAM, and metadata', async () => {
   const monitor = new SystemMonitor();
@@ -88,4 +89,22 @@ test('human characters (Kira & Lacus) have distinct reactive animations', () => 
   assert.equal(resolveUnitReaction('kira', { cpuPercent: 80, memPercent: 40 }, 0).mode, 'overdrive');
   assert.equal(resolveUnitReaction('lacus', { cpuPercent: 80, memPercent: 40 }, 0).mode, 'full_burst');
   assert.equal(resolveUnitReaction('lacus', { cpuPercent: 45, memPercent: 40 }, 0).mode, 'dragoon_orbit');
+});
+
+test('characterCatalog provides character-appropriate animations for Gundams and human pilots', () => {
+  const sf = getCharacterCatalog('strike_freedom');
+  const lacus = getCharacterCatalog('lacus');
+  const kira = getCharacterCatalog('kira');
+
+  assert.equal(sf.title, 'ZGMF-X20A Strike Freedom');
+  assert.ok(sf.animations.some((a) => a.trayLabel.includes('DRAGOON')));
+
+  assert.equal(lacus.title, 'Lacus Clyne & Pink Haro');
+  assert.ok(lacus.animations.some((a) => a.trayLabel.includes('Song of Courage')));
+  assert.ok(lacus.animations.some((a) => a.trayLabel.includes('Pink Haro')));
+  assert.ok(!lacus.animations.some((a) => /Beam Saber|MX2200|DRAGOON/i.test(a.trayLabel)));
+
+  assert.equal(kira.title, 'Kira Yamato (Commander)');
+  assert.ok(kira.animations.some((a) => a.trayLabel.includes('SEED Focus')));
+  assert.ok(!kira.animations.some((a) => /Beam Saber|DRAGOON/i.test(a.trayLabel)));
 });

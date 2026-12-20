@@ -137,19 +137,7 @@
 
         <!-- TAB 3: ANIMATIONS & BEHAVIOR -->
         <div class="hud-panel" id="panel-anim">
-          <div class="anim-grid">
-            <button class="anim-btn active" data-mode="idle">Hover</button>
-            <button class="anim-btn" data-mode="patrol">Cruise</button>
-            <button class="anim-btn gold" data-mode="full_burst">Full Burst ⚡</button>
-            <button class="anim-btn" data-mode="dragoon_orbit">DRAGOON</button>
-            <button class="anim-btn" data-mode="beam_shield">Shield</button>
-            <button class="anim-btn" data-mode="beam_saber">Beam Saber</button>
-            <button class="anim-btn gold" data-mode="overdrive">SEED Mode</button>
-            <button class="anim-btn" data-mode="radar_scan">Radar Scan</button>
-            <button class="anim-btn" data-mode="barrel_roll">Evasive Roll</button>
-            <button class="anim-btn" data-mode="salute">Salute</button>
-            <button class="anim-btn" data-mode="sleep">Standby</button>
-          </div>
+          <div class="anim-grid" id="anim-grid"></div>
           <div class="toggle-list">
             <label class="toggle-item">
               <span>Auto-react (per-unit CPU/RAM/Idle)</span>
@@ -209,6 +197,7 @@
       </section>
     </div>
 
+    <script src="../shared/characterCatalog.js"></script>
     <script src="gundam.js"></script>
     <script src="reactiveEngine.js"></script>
     <script src="app.js"></script>

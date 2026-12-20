@@ -17,6 +17,7 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
   checkForUpdates: () => ipcRenderer.invoke('app:check-updates'),
   openExternalUrl: (url) => ipcRenderer.invoke('app:open-external', String(url || '')),
+  notifyUnitChanged: (unitId) => ipcRenderer.send('app:unit-changed', String(unitId || 'strike_freedom')),
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
   quit: () => ipcRenderer.send('app:quit'),
   onTelemetry: (callback) => {

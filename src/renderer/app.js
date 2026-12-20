@@ -57,6 +57,25 @@
     }
   }
 
+  function renderAnimGridForUnit() {
+    const grid = document.getElementById('anim-grid');
+    if (!grid || typeof window.getCharacterCatalog !== 'function') return;
+    const catalog = window.getCharacterCatalog(state.unitId);
+    grid.innerHTML = '';
+    for (const anim of catalog.animations) {
+      const btn = document.createElement('button');
+      btn.className = `anim-btn${anim.gold ? ' gold' : ''}${gundam.mode === anim.mode ? ' active' : ''}`;
+      btn.dataset.mode = anim.mode;
+      btn.textContent = anim.hudLabel;
+      btn.addEventListener('click', () => setAnimationMode(anim.mode, true, true));
+      grid.appendChild(btn);
+    }
+    const quickBtn = document.getElementById('btn-quick-burst');
+    if (quickBtn) {
+      quickBtn.title = catalog.quickTitle || 'Special Action';
+    }
+  }
+
   function syncUnitUI() {
     const unit = window.GUNDAM_ROSTER[state.unitId];
     const pillBtn = document.getElementById('btn-cycle-unit');
@@ -67,6 +86,10 @@
     document.querySelectorAll('.unit-card').forEach((card) => {
       card.classList.toggle('active', card.dataset.unit === state.unitId);
     });
+    renderAnimGridForUnit();
+    if (api && typeof api.notifyUnitChanged === 'function') {
+      api.notifyUnitChanged(state.unitId);
+    }
   }
 
   function setUnit(unitId, announce = true) {
@@ -75,6 +98,17 @@
     state.autoOverrideMode = null;
     state.manualOverrideUntil = 0;
     gundam.setUnit(unitId);
+
+    // Ensure current animation is valid for the newly selected character
+    if (typeof window.getCharacterCatalog === 'function') {
+      const catalog = window.getCharacterCatalog(unitId);
+      const supported = catalog.animations.some((a) => a.mode === gundam.mode);
+      if (!supported) {
+        gundam.setMode('idle');
+        state.manualMode = 'idle';
+      }
+    }
+
     syncUnitUI();
     savePrefs();
     if (state.lastTelemetry) {
@@ -82,7 +116,7 @@
     }
     if (announce) {
       const u = window.GUNDAM_ROSTER[unitId];
-      say(`${u.fullName} — ${u.pilot}, launching!`, 3200);
+      say(`${u.fullName} — ${u.pilot}, ready!`, 3200);
     }
   }
 
@@ -119,21 +153,9 @@
     gundam.setMode(mode);
     syncAnimButtons(mode);
     if (announce) {
-      const unit = window.GUNDAM_ROSTER[state.unitId];
-      const lines = {
-        idle: 'Hover thrusters stabilized. Standing by.',
-        patrol: 'High-Mobility Cruise engaged.',
-        full_burst: 'HiMAT Full Burst Mode! All weapons locked!',
-        dragoon_orbit: 'Deploying 8 tactical pods for perimeter scan.',
-        beam_shield: 'Beam Shields online. Defensive guard active.',
-        beam_saber: 'Twin Beam Sabers ignited! Close-quarters engage!',
-        overdrive: 'SEED Mode awakened! Hyper-Deuterion overdrive!',
-        radar_scan: 'Long-range tactical radar scan initiated.',
-        barrel_roll: 'Executing high-G evasive barrel roll!',
-        salute: `${unit.fullName}, ready for sortie!`,
-        sleep: 'Entering low-power standby mode...',
-      };
-      say(lines[mode] || `Mode: ${mode}`);
+      const catalog = typeof window.getCharacterCatalog === 'function' ? window.getCharacterCatalog(state.unitId) : null;
+      const matched = catalog?.animations.find((a) => a.mode === mode);
+      say(matched?.quip || `Mode: ${mode}`);
     }
   }
 
@@ -239,10 +261,12 @@
   });
   syncUnitUI();
   document.getElementById('btn-quick-burst').addEventListener('click', () => {
-    if (gundam.mode === 'full_burst') {
+    const catalog = typeof window.getCharacterCatalog === 'function' ? window.getCharacterCatalog(state.unitId) : null;
+    const quickMode = catalog?.quickMode || 'full_burst';
+    if (gundam.mode === quickMode) {
       setAnimationMode('idle', true);
     } else {
-      setAnimationMode('full_burst', true);
+      setAnimationMode(quickMode, true);
     }
   });
 
@@ -259,9 +283,7 @@
     });
   });
 
-  document.querySelectorAll('.anim-btn').forEach((btn) => {
-    btn.addEventListener('click', () => setAnimationMode(btn.dataset.mode, true));
-  });
+  // Animation buttons are dynamically wired in renderAnimGridForUnit()
 
   const chkAutoReact = document.getElementById('chk-auto-react');
   chkAutoReact.checked = state.autoReact;
