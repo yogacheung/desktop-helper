@@ -9,13 +9,14 @@ const {
   Notification,
   globalShortcut,
   shell,
+  dialog,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { SystemMonitor } = require('./systemMonitor');
 const { createStrikeFreedomTrayPng } = require('./trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('./autoLaunch');
-const { checkForGithubUpdate } = require('./updater');
+const { checkForGithubUpdate, downloadUpdateFile } = require('./updater');
 const { getCharacterCatalog } = require('../shared/characterCatalog');
 
 // Linux transparency fix: ensure ARGB visuals are enabled before app ready
@@ -282,9 +283,45 @@ function buildTrayMenu() {
     {
       label: `Check for Updates (v${app.getVersion()})`,
       click: async () => {
-        const result = await runUpdateCheck(true);
-        if (result.hasUpdate && result.downloadUrl) {
-          shell.openExternal(result.downloadUrl);
+        const result = await runUpdateCheck(false);
+        if (!result.ok) {
+          await dialog.showMessageBox({
+            type: 'warning',
+            title: 'Update Check Failed',
+            message: 'Unable to check GitHub Releases right now.',
+            detail: result.error || 'Please check your internet connection.',
+            buttons: ['Open GitHub Releases', 'Close'],
+          }).then(({ response }) => {
+            if (response === 0) shell.openExternal(result.releaseUrl);
+          });
+          return;
+        }
+        if (!result.hasUpdate) {
+          await dialog.showMessageBox({
+            type: 'info',
+            title: 'Up to Date',
+            message: `Gundam Desktop Helper v${result.currentVersion} is up to date!`,
+            buttons: ['OK'],
+          });
+          return;
+        }
+        const buttons = result.hasDirectAsset
+          ? ['Download & Open Installer', 'Open GitHub Releases', 'Later']
+          : ['Open GitHub Releases', 'Later'];
+        const { response } = await dialog.showMessageBox({
+          type: 'info',
+          title: `Update Available: v${result.latestVersion}`,
+          message: `A new version (v${result.latestVersion}) is available on GitHub!`,
+          detail: result.assetName
+            ? `Installer ready for your system: ${result.assetName}`
+            : `Current version: v${result.currentVersion}. Open GitHub Releases to download.`,
+          buttons,
+          defaultId: 0,
+        });
+        if (result.hasDirectAsset && response === 0) {
+          await performDirectDownload(result.downloadUrl, result.assetName);
+        } else if ((result.hasDirectAsset && response === 1) || (!result.hasDirectAsset && response === 0)) {
+          shell.openExternal(result.releaseUrl);
         }
       },
     },
@@ -392,6 +429,10 @@ function registerIpc() {
     return runUpdateCheck(false);
   });
 
+  ipcMain.handle('app:download-update', async (_event, { downloadUrl, assetName }) => {
+    return performDirectDownload(downloadUrl, assetName);
+  });
+
   ipcMain.handle('app:open-external', (_event, url) => {
     if (typeof url === 'string' && /^https:\/\/github\.com\/yogacheung\/desktop-helper(\/|$)/i.test(url)) {
       return shell.openExternal(url);
@@ -412,6 +453,37 @@ function registerIpc() {
   ipcMain.on('app:quit', () => {
     app.quit();
   });
+}
+
+async function performDirectDownload(downloadUrl, assetName) {
+  if (
+    typeof downloadUrl !== 'string' ||
+    !/^https:\/\/github\.com\/yogacheung\/desktop-helper\/releases\/download\//i.test(downloadUrl)
+  ) {
+    return { ok: false, error: 'Invalid GitHub release download URL' };
+  }
+  const safeName = path.basename(String(assetName || 'gundam-desktop-helper-update'));
+  const destPath = path.join(app.getPath('downloads'), safeName);
+
+  try {
+    const res = await downloadUpdateFile(downloadUrl, destPath, (progress) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('app:update-progress', { ...progress, assetName: safeName });
+      }
+    });
+    if (res.ok) {
+      await shell.openPath(destPath);
+      if (Notification.isSupported()) {
+        new Notification({
+          title: 'Update Downloaded',
+          body: `Saved to Downloads and opened: ${safeName}`,
+        }).show();
+      }
+    }
+    return res;
+  } catch (err) {
+    return { ok: false, error: err.message || 'Download failed' };
+  }
 }
 
 async function runUpdateCheck(notifyWhenUpToDate = false) {

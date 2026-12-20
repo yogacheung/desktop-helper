@@ -16,6 +16,8 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
   setAutoLaunch: (enabled) => ipcRenderer.invoke('app:set-auto-launch', Boolean(enabled)),
   getAppVersion: () => ipcRenderer.invoke('app:get-version'),
   checkForUpdates: () => ipcRenderer.invoke('app:check-updates'),
+  downloadUpdate: (downloadUrl, assetName) =>
+    ipcRenderer.invoke('app:download-update', { downloadUrl, assetName }),
   openExternalUrl: (url) => ipcRenderer.invoke('app:open-external', String(url || '')),
   notifyUnitChanged: (unitId) => ipcRenderer.send('app:unit-changed', String(unitId || 'strike_freedom')),
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
@@ -34,5 +36,10 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
     const handler = (_event, info) => callback(info);
     ipcRenderer.on('app:update-status', handler);
     return () => ipcRenderer.removeListener('app:update-status', handler);
+  },
+  onUpdateProgress: (callback) => {
+    const handler = (_event, progress) => callback(progress);
+    ipcRenderer.on('app:update-progress', handler);
+    return () => ipcRenderer.removeListener('app:update-progress', handler);
   },
 });

@@ -677,8 +677,21 @@
   if (btnUpdate) {
     btnUpdate.addEventListener('click', async () => {
       if (!api) return;
-      if (latestUpdateInfo && latestUpdateInfo.hasUpdate && latestUpdateInfo.downloadUrl) {
-        api.openExternalUrl(latestUpdateInfo.downloadUrl);
+      if (latestUpdateInfo && latestUpdateInfo.hasUpdate) {
+        if (latestUpdateInfo.hasDirectAsset && typeof api.downloadUpdate === 'function') {
+          btnUpdate.textContent = 'Downloading 0%';
+          say(`Downloading ${latestUpdateInfo.assetName}...`, 4000);
+          const dl = await api.downloadUpdate(latestUpdateInfo.downloadUrl, latestUpdateInfo.assetName);
+          if (dl && dl.ok) {
+            btnUpdate.textContent = 'Downloaded ✓';
+            say('Update downloaded to Downloads & opened!', 4500);
+          } else {
+            btnUpdate.textContent = `Update v${latestUpdateInfo.latestVersion} ↓`;
+            api.openExternalUrl(latestUpdateInfo.releaseUrl);
+          }
+          return;
+        }
+        api.openExternalUrl(latestUpdateInfo.releaseUrl || latestUpdateInfo.downloadUrl);
         return;
       }
       btnUpdate.textContent = 'Checking...';
@@ -692,6 +705,13 @@
     api.onTelemetry(handleTelemetry);
     if (typeof api.onUpdateStatus === 'function') {
       api.onUpdateStatus((info) => applyUpdateStatus(info, Boolean(info?.hasUpdate)));
+    }
+    if (typeof api.onUpdateProgress === 'function' && btnUpdate) {
+      api.onUpdateProgress((p) => {
+        if (typeof p?.percent === 'number') {
+          btnUpdate.textContent = `Downloading ${p.percent}%`;
+        }
+      });
     }
     api.onCommand(({ type, payload }) => {
       if (type === 'toggle-hud') {

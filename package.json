@@ -1,16 +1,16 @@
 {
   "name": "strike-freedom-desktop-helper",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "description": "Cross-platform ZGMF-X20A Strike Freedom Gundam desktop companion with multi-state animations, live CPU/RAM/Disk/Net monitoring, Pomodoro mission timer, and tactical notes.",
   "main": "src/main/main.js",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --dev",
     "test": "node --test tests/*.test.js",
-    "build:mac": "electron-builder --mac",
-    "build:win": "electron-builder --win",
-    "build:linux": "electron-builder --linux",
-    "build:all": "electron-builder -mwl"
+    "build:mac": "electron-builder --mac --publish never",
+    "build:win": "electron-builder --win --publish never",
+    "build:linux": "electron-builder --linux --publish never",
+    "build:all": "electron-builder -mwl --publish never"
   },
   "keywords": [
     "gundam",
@@ -34,6 +34,7 @@
   "build": {
     "appId": "com.yogacheung.gundam-desktop-helper",
     "productName": "Gundam Desktop Helper",
+    "publish": null,
     "directories": {
       "output": "dist",
       "buildResources": "build"
@@ -75,8 +76,7 @@
     "win": {
       "icon": "build/icon.png",
       "target": [
-        "nsis",
-        "msi"
+        "nsis"
       ]
     },
     "nsis": {
