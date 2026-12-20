@@ -199,9 +199,14 @@ class StrikeFreedomRenderer {
     this.time = 0;
     this.scale = 1.0;
 
-    // Preload all unit sprites
+    // Preload all unit sprites + real extracted DRAGOON pod sprites
     this.spriteCache = {};
     this.preloadAllSprites();
+    this.podSprites = {
+      sf: this.loadImage('assets/sprites/dragoon_sf.png'),
+      akatsuki: this.loadImage('assets/sprites/dragoon_akatsuki.png'),
+    };
+    this.afterimages = [];
 
     // Cross-fade sprite transition state
     this.currentSpriteSrc = this.resolveSpriteSrc('idle');
@@ -235,6 +240,12 @@ class StrikeFreedomRenderer {
     this.particles = [];
     this.center = { x: 230, y: 132 };
     this.resize();
+  }
+
+  loadImage(src) {
+    const img = new Image();
+    img.src = src;
+    return img;
   }
 
   preloadAllSprites() {
@@ -360,9 +371,22 @@ class StrikeFreedomRenderer {
     }
 
     if (this.mode === 'barrel_roll') {
-      this.rollAngle += clampedDt * 5.2;
+      this.rollAngle += clampedDt * 4.4;
+      // Record Speed Mirage anime afterimage trail!
+      const dashX = Math.sin(this.rollAngle) * 34;
+      const dashY = Math.sin(this.rollAngle * 2) * 14;
+      const dashRot = Math.cos(this.rollAngle) * 0.14;
+      if (this.afterimages.length === 0 || this.time - this.afterimages[this.afterimages.length - 1].t > 0.045) {
+        this.afterimages.push({ x: dashX, y: dashY, rot: dashRot, t: this.time, alpha: 0.45 });
+        if (this.afterimages.length > 4) this.afterimages.shift();
+      }
     } else {
       this.rollAngle = lerp(this.rollAngle, 0, 1 - Math.exp(-clampedDt * 8));
+      if (this.afterimages.length > 0) this.afterimages.length = 0;
+    }
+    for (let i = this.afterimages.length - 1; i >= 0; i -= 1) {
+      this.afterimages[i].alpha -= clampedDt * 1.4;
+      if (this.afterimages[i].alpha <= 0) this.afterimages.splice(i, 1);
     }
 
     const targets = {
@@ -539,12 +563,38 @@ class StrikeFreedomRenderer {
     }
 
     ctx.save();
-    ctx.translate(this.center.x + shakeX, this.center.y + hoverY + recoilY);
+    const dashOffsetX = this.mode === 'barrel_roll' ? Math.sin(this.rollAngle) * 34 * this.scale : 0;
+    const dashOffsetY = this.mode === 'barrel_roll' ? Math.sin(this.rollAngle * 2) * 14 * this.scale : 0;
+    const saberLungeX = this.mode === 'beam_saber' ? Math.sin(t * 7.5) * 10 * this.scale : 0;
+    const saberLungeRot = this.mode === 'beam_saber' ? Math.sin(t * 7.5) * 0.08 : 0;
     const flipX = this.mode === 'patrol' ? this.facing : 1;
-    const rollSquash = this.mode === 'barrel_roll' ? Math.cos(this.rollAngle) : 1;
-    const effectiveScaleX = this.scale * breatheScale * flipX * (Math.abs(rollSquash) < 0.12 ? 0.12 * Math.sign(rollSquash || 1) : rollSquash);
-    ctx.scale(effectiveScaleX, this.scale * breatheScale);
-    ctx.rotate(this.rig.leanAngle * flipX + this.dragTilt * flipX + (this.mode === 'barrel_roll' ? Math.sin(this.rollAngle) * 0.22 : 0));
+
+    // 3.5 Anime Speed-Mirage Afterimages during Evasive Dash (barrel_roll)
+    if (this.afterimages.length > 0) {
+      for (const ghost of this.afterimages) {
+        ctx.save();
+        ctx.translate(this.center.x + ghost.x * this.scale, this.center.y + hoverY + ghost.y * this.scale);
+        ctx.scale(this.scale * breatheScale * flipX, this.scale * breatheScale);
+        ctx.rotate(ghost.rot);
+        ctx.filter = 'brightness(1.35) saturate(1.4)';
+        this.drawSpriteFit(ctx, this.currentSpriteSrc, Math.max(0, ghost.alpha * 0.65), 216);
+        ctx.restore();
+      }
+    }
+
+    // 3.6 Anime Speedlines during High-Mobility Cruise (patrol)
+    if (this.mode === 'patrol') {
+      this.drawAnimeSpeedlines(ctx, t, flipX);
+    }
+
+    ctx.translate(this.center.x + shakeX + dashOffsetX + saberLungeX, this.center.y + hoverY + recoilY + dashOffsetY);
+    ctx.scale(this.scale * breatheScale * flipX, this.scale * breatheScale);
+    ctx.rotate(
+      this.rig.leanAngle * flipX +
+        this.dragTilt * flipX +
+        saberLungeRot +
+        (this.mode === 'barrel_roll' ? Math.cos(this.rollAngle) * 0.14 : 0)
+    );
 
     // 4. Polished Luminous Voiture Lumiere Wings of Light (additive blending, bounded inside canvas!)
     if (this.rig.wingsOfLight > 0.04) {
@@ -765,19 +815,57 @@ class StrikeFreedomRenderer {
     ctx.restore();
   }
 
+  drawAnimeSpeedlines(ctx, t, dir) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const [wr, wg, wb] = this.unit.wingsColor;
+    for (let i = 0; i < 6; i += 1) {
+      const progress = ((t * 2.8 + i * 0.19) % 1);
+      const y = this.center.y + (-76 + i * 30) * this.scale;
+      const startX = this.center.x + (dir > 0 ? 150 - progress * 300 : -150 + progress * 300);
+      const len = 48 + (i % 3) * 24;
+      const alpha = Math.sin(progress * Math.PI) * 0.45;
+      const grad = ctx.createLinearGradient(startX, y, startX - dir * len, y);
+      grad.addColorStop(0, `rgba(255, 255, 255, ${alpha})`);
+      grad.addColorStop(0.5, `rgba(${wr}, ${wg}, ${wb}, ${alpha * 0.8})`);
+      grad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(startX, y);
+      ctx.lineTo(startX - dir * len, y);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
   drawOverdriveAura(ctx, t) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const a = this.rig.overdriveAlpha;
     const [wr, wg, wb] = this.unit.wingsColor;
 
+    // Iconic Gundam SEED vertical rising energy pillars
+    for (let i = -2; i <= 2; i += 1) {
+      const px = i * 28 + Math.sin(t * 6 + i) * 4;
+      const h = 155 + Math.sin(t * 10 + i * 1.4) * 25;
+      const g = ctx.createLinearGradient(px, 95, px, 95 - h);
+      g.addColorStop(0, `rgba(253, 224, 71, 0)`);
+      g.addColorStop(0.25, `rgba(253, 224, 71, ${0.26 * a})`);
+      g.addColorStop(0.65, `rgba(${wr}, ${wg}, ${wb}, ${0.22 * a})`);
+      g.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+      ctx.fillStyle = g;
+      ctx.fillRect(px - 6, 95 - h, 12, h);
+    }
+
     // Expanding SEED Mode / Hyper-Deuterion shockwave rings
     for (let k = 0; k < 2; k += 1) {
       const phase = ((t * 1.4 + k * 0.5) % 1);
-      const r = 24 + phase * 115;
+      const r = 24 + phase * 110;
       const ringAlpha = (1 - phase) * 0.65 * a;
       ctx.strokeStyle = k === 0 ? `rgba(253, 224, 71, ${ringAlpha})` : `rgba(${wr}, ${wg}, ${wb}, ${ringAlpha})`;
-      ctx.lineWidth = 2.5 * (1 - phase) + 0.8;
+      ctx.lineWidth = 2.4 * (1 - phase) + 0.8;
       ctx.beginPath();
       ctx.arc(0, -10, r, 0, Math.PI * 2);
       ctx.stroke();
@@ -789,36 +877,48 @@ class StrikeFreedomRenderer {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const a = this.rig.saberAlpha;
-    const swing = Math.sin(t * 7.5);
-    const sweepAngle = swing * 0.65;
+    const cycle = (t * 2.2) % 1;
+    const slashFade = Math.sin(cycle * Math.PI);
 
-    // Twin crossed plasma beam saber sweeping arcs!
-    for (const side of [-1, 1]) {
+    // Sweeping diagonal anime Twin Beam Saber X-slash ribbons
+    const drawSlash = (angle, phaseOffset) => {
+      const p = ((t * 2.2 + phaseOffset) % 1);
+      const fade = Math.sin(p * Math.PI) * a;
       ctx.save();
-      ctx.rotate(side * 0.35 + sweepAngle * side);
+      ctx.rotate(angle);
+      const grad = ctx.createLinearGradient(-125, 0, 125, 0);
+      grad.addColorStop(0, 'rgba(255,255,255,0)');
+      grad.addColorStop(0.22, this.unit.saberColor);
+      grad.addColorStop(0.5, '#FFFFFF');
+      grad.addColorStop(0.78, this.unit.saberColor);
+      grad.addColorStop(1, 'rgba(255,255,255,0)');
 
-      const arcGrad = ctx.createLinearGradient(-110, -40, 110, 40);
-      arcGrad.addColorStop(0, 'rgba(255,255,255,0)');
-      arcGrad.addColorStop(0.3, this.unit.saberColor);
-      arcGrad.addColorStop(0.5, '#FFFFFF');
-      arcGrad.addColorStop(0.7, this.unit.saberColor);
-      arcGrad.addColorStop(1, 'rgba(255,255,255,0)');
-
-      ctx.strokeStyle = arcGrad;
-      ctx.globalAlpha = 0.85 * a;
-      ctx.lineWidth = 10;
-      ctx.lineCap = 'round';
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = 0.82 * fade;
       ctx.beginPath();
-      ctx.arc(0, -8, 102, -0.75, 0.75);
-      ctx.stroke();
+      ctx.moveTo(-125, 0);
+      ctx.quadraticCurveTo(0, -24 - p * 12, 125, 0);
+      ctx.quadraticCurveTo(0, -6 - p * 4, -125, 0);
+      ctx.closePath();
+      ctx.fill();
 
+      // White-hot blade core
       ctx.strokeStyle = '#FFFFFF';
-      ctx.globalAlpha = 0.95 * a;
-      ctx.lineWidth = 3.2;
+      ctx.globalAlpha = 0.95 * fade;
+      ctx.lineWidth = 2.6;
       ctx.beginPath();
-      ctx.arc(0, -8, 102, -0.62, 0.62);
+      ctx.moveTo(-105, -2);
+      ctx.quadraticCurveTo(0, -16 - p * 8, 105, -2);
       ctx.stroke();
       ctx.restore();
+    };
+
+    drawSlash(-0.52, 0.0);
+    drawSlash(0.52, 0.45);
+
+    // Impact cross-spark at intersection
+    if (slashFade > 0.35) {
+      this.drawStarGlint(ctx, 0, -14, 16 * slashFade * a, slashFade * a);
     }
     ctx.restore();
   }
@@ -1013,10 +1113,29 @@ class StrikeFreedomRenderer {
       ctx.fill();
       ctx.stroke();
 
-      ctx.strokeStyle = `rgba(255, 255, 255, ${0.65 * a})`;
-      ctx.lineWidth = 1.2;
+      // Anime hexagonal energy lattice lines inside the shield
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.32 * a})`;
+      ctx.lineWidth = 0.9;
+      for (let i = 0; i < 6; i += 1) {
+        const ang = (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(ang) * 23 * pulse, Math.sin(ang) * 39 * pulse);
+        ctx.stroke();
+      }
+      // Inner concentric hexagonal ripple
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.72 * a})`;
+      ctx.lineWidth = 1.3;
+      const rScale = 0.35 + ((t * 1.4) % 0.55);
       ctx.beginPath();
-      ctx.ellipse(0, 0, 10 * pulse, 18 * pulse, 0, 0, Math.PI * 2);
+      for (let i = 0; i < 6; i += 1) {
+        const ang = (i * Math.PI) / 3;
+        const rx = Math.cos(ang) * 24 * rScale;
+        const ry = Math.sin(ang) * 40 * rScale;
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.closePath();
       ctx.stroke();
       ctx.restore();
     }
@@ -1024,35 +1143,53 @@ class StrikeFreedomRenderer {
 
   drawOrbitingDragoons(ctx, layer) {
     const t = this.time;
-    const count = 8;
-    const radiusX = 148 * this.scale * this.rig.dragoonOrbit;
-    const radiusY = 42 * this.scale * this.rig.dragoonOrbit;
+    const count = 6;
+    // Bounded strictly inside 460px canvas so pods NEVER clip off edges!
+    const radiusX = 122 * this.scale * this.rig.dragoonOrbit;
+    const radiusY = 38 * this.scale * this.rig.dragoonOrbit;
     const [wr, wg, wb] = this.unit.wingsColor;
 
     for (let i = 0; i < count; i += 1) {
-      const a = t * 1.95 + (i * Math.PI * 2) / count;
+      const a = t * 1.75 + (i * Math.PI * 2) / count;
       const z = Math.sin(a);
       if (layer === 'back' && z >= 0) continue;
       if (layer === 'front' && z < 0) continue;
 
-      const x = this.center.x + Math.cos(a) * radiusX;
-      const y = this.center.y - 6 * this.scale + z * radiusY + Math.sin(t * 4 + i) * 5;
-      const podScale = (0.78 + (z + 1) * 0.16) * this.scale;
+      const getPos = (ang) => ({
+        x: this.center.x + Math.cos(ang) * radiusX,
+        y: this.center.y - 8 * this.scale + Math.sin(ang) * radiusY + Math.sin(t * 3.5 + i) * 4,
+      });
+
+      const pos = getPos(a);
+      const prev1 = getPos(a - 0.16);
+      const prev2 = getPos(a - 0.34);
+      const podScale = (0.76 + (z + 1) * 0.14) * this.scale;
+
+      // Smooth curved Gundam SEED plasma contrail ribbon behind each pod!
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const trailGrad = ctx.createLinearGradient(pos.x, pos.y, prev2.x, prev2.y);
+      trailGrad.addColorStop(0, `rgba(255, 255, 255, ${0.75 * this.rig.dragoonOrbit})`);
+      trailGrad.addColorStop(0.35, `rgba(${wr}, ${wg}, ${wb}, ${0.55 * this.rig.dragoonOrbit})`);
+      trailGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+      ctx.strokeStyle = trailGrad;
+      ctx.lineWidth = 4.2 * podScale;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pos.x, pos.y);
+      ctx.quadraticCurveTo(prev1.x, prev1.y, prev2.x, prev2.y);
+      ctx.stroke();
+      ctx.restore();
+
+      const velAngle = Math.atan2(pos.y - prev1.y, pos.x - prev1.x);
 
       ctx.save();
-      ctx.translate(x, y);
+      ctx.translate(pos.x, pos.y);
       ctx.scale(podScale, podScale);
-      ctx.rotate(Math.atan2(Math.cos(a) * 0.28, 1) * 0.6);
-
-      const tailGrad = ctx.createRadialGradient(-18, 0, 1, -18, 0, 16);
-      tailGrad.addColorStop(0, `rgba(${wr}, ${wg}, ${wb}, 0.92)`);
-      tailGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
-      ctx.fillStyle = tailGrad;
-      ctx.beginPath();
-      ctx.arc(-18, 0, 16, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.rotate(velAngle);
 
       if (this.unitId === 'lacus') {
+        // Cute orbiting Pink Haros for Lacus!
         ctx.fillStyle = '#F472B6';
         ctx.strokeStyle = '#831843';
         ctx.lineWidth = 1.4;
@@ -1066,25 +1203,16 @@ class StrikeFreedomRenderer {
         ctx.arc(3, -1, 1.8, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.fillStyle = this.unit.podBody;
-        ctx.strokeStyle = this.unit.podTrim;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath();
-        ctx.moveTo(-16, -4.5);
-        ctx.lineTo(14, -3.5);
-        ctx.lineTo(22, 0);
-        ctx.lineTo(14, 3.5);
-        ctx.lineTo(-16, 4.5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
-        ctx.fillStyle = this.unit.podStripe;
-        ctx.fillRect(-10, -2, 20, 4);
-
+        const spriteImg = this.unitId === 'akatsuki' ? this.podSprites.akatsuki : this.podSprites.sf;
+        if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
+          ctx.imageSmoothingEnabled = true;
+          ctx.imageSmoothingQuality = 'high';
+          ctx.drawImage(spriteImg, -26, -11, 52, 22);
+        }
+        // Subtle glowing emitter point at nose tip
         ctx.fillStyle = '#6EE7B7';
         ctx.beginPath();
-        ctx.arc(19, 0, 2.7, 0, Math.PI * 2);
+        ctx.arc(24, 0, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.restore();
