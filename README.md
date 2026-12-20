@@ -25,6 +25,7 @@ A cross-platform (**macOS, Windows, Linux**) transparent floating desktop compan
 - **Smart Auto-Reactions**: Auto-engages **Full Burst** on CPU spikes (> 82%) and **Beam Shields** on high RAM (> 88%) or low battery (≤ 18%).
 - **Pomodoro Mission Timer (`FOCUS`)**: `25m Focus`, `15m Sprint`, `5m Break` with native OS notifications.
 - **Quick Tactical Tasks (`TASKS`)**: Local persistent desktop checklist.
+- **Start on Login**: Toggle automatic startup directly from the System Tray / Menu Bar or the HUD (`ANIM` tab) across macOS, Windows, and Linux.
 - **Selective Click-Through**: Empty transparent space passes clicks directly to apps underneath.
 
 ## Quick Start (Development)
@@ -37,8 +38,8 @@ npm start
 ## Easy Install & Cross-Platform Packaging
 Pre-configured with `electron-builder` and GitHub Actions (`.github/workflows/release.yml`):
 ```bash
-npm run build:mac    # macOS .dmg & .zip
-npm run build:win    # Windows NSIS installer & portable .exe
+npm run build:mac    # macOS drag-to-Applications .dmg & .zip
+npm run build:win    # Windows guided .exe (NSIS) & .msi installers
 npm run build:linux  # Linux .AppImage & .deb
 ```
-Pushing a release tag (`git tag v1.0.0 && git push origin v1.0.0`) automatically builds and publishes macOS, Windows, and Linux installers via GitHub Actions.
+Pushing a release tag (`git tag v1.0.0 && git push origin v1.0.0`) automatically builds and publishes macOS (`.dmg`/`.zip`), Windows (`.exe`/`.msi`), and Linux (`.AppImage`/`.deb`) installers via GitHub Actions.

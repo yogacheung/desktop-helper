@@ -13,6 +13,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const { SystemMonitor } = require('./systemMonitor');
 const { createStrikeFreedomTrayPng } = require('./trayIcon');
+const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('./autoLaunch');
 
 // Linux transparency fix: ensure ARGB visuals are enabled before app ready
 if (process.platform === 'linux') {
@@ -184,6 +185,16 @@ function buildTrayMenu() {
     },
     { type: 'separator' },
     {
+      label: 'Start on Login',
+      type: 'checkbox',
+      checked: getAutoLaunchEnabled(app),
+      click: (item) => {
+        const active = setAutoLaunchEnabled(app, item.checked);
+        sendCommand('sync-auto-launch', { enabled: active });
+        if (tray) tray.setContextMenu(buildTrayMenu());
+      },
+    },
+    {
       label: 'Always on Top',
       type: 'checkbox',
       checked: isAlwaysOnTop,
@@ -291,6 +302,16 @@ function registerIpc() {
   ipcMain.on('window:set-always-on-top', (_event, enabled) => {
     applyAlwaysOnTop(mainWindow, Boolean(enabled));
     if (tray) tray.setContextMenu(buildTrayMenu());
+  });
+
+  ipcMain.handle('app:get-auto-launch', () => {
+    return getAutoLaunchEnabled(app);
+  });
+
+  ipcMain.handle('app:set-auto-launch', (_event, enabled) => {
+    const active = setAutoLaunchEnabled(app, Boolean(enabled));
+    if (tray) tray.setContextMenu(buildTrayMenu());
+    return active;
   });
 
   ipcMain.on('app:notify', (_event, { title, body }) => {

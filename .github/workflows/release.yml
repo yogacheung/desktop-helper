@@ -51,6 +51,7 @@ jobs:
             dist/*.dmg
             dist/*.zip
             dist/*.exe
+            dist/*.msi
             dist/*.AppImage
             dist/*.deb
           if-no-files-found: warn

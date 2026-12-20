@@ -2,6 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { SystemMonitor } = require('../src/main/systemMonitor');
 const { createStrikeFreedomTrayPng } = require('../src/main/trayIcon');
+const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('../src/main/autoLaunch');
 
 test('SystemMonitor returns valid cross-platform CPU, RAM, and metadata', async () => {
   const monitor = new SystemMonitor();
@@ -25,4 +26,19 @@ test('createStrikeFreedomTrayPng generates a valid PNG signature and dimensions'
   // Width and height in IHDR chunk
   assert.equal(buf.readUInt32BE(16), 32);
   assert.equal(buf.readUInt32BE(20), 32);
+});
+
+test('autoLaunch toggles openAtLogin cleanly via Electron app API', () => {
+  let state = false;
+  const mockApp = {
+    getLoginItemSettings: () => ({ openAtLogin: state }),
+    setLoginItemSettings: (opts) => {
+      state = Boolean(opts.openAtLogin);
+    },
+  };
+
+  assert.equal(getAutoLaunchEnabled(mockApp), false);
+  assert.equal(setAutoLaunchEnabled(mockApp, true), true);
+  assert.equal(getAutoLaunchEnabled(mockApp), true);
+  assert.equal(setAutoLaunchEnabled(mockApp, false), false);
 });

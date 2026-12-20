@@ -12,6 +12,8 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
   getWorkArea: () => ipcRenderer.invoke('screen:get-work-area'),
   resetPosition: () => ipcRenderer.send('window:reset-position'),
   setAlwaysOnTop: (enabled) => ipcRenderer.send('window:set-always-on-top', Boolean(enabled)),
+  getAutoLaunch: () => ipcRenderer.invoke('app:get-auto-launch'),
+  setAutoLaunch: (enabled) => ipcRenderer.invoke('app:set-auto-launch', Boolean(enabled)),
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
   quit: () => ipcRenderer.send('app:quit'),
   onTelemetry: (callback) => {

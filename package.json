@@ -21,6 +21,7 @@
     "electron",
     "cross-platform"
   ],
+  "author": "yogacheung",
   "license": "MIT",
   "dependencies": {
     "systeminformation": "^5.23.5"
@@ -48,16 +49,49 @@
         "zip"
       ]
     },
+    "dmg": {
+      "title": "Install Gundam Desktop Helper",
+      "icon": "build/icon.png",
+      "iconSize": 100,
+      "window": {
+        "width": 540,
+        "height": 380
+      },
+      "contents": [
+        {
+          "x": 140,
+          "y": 190,
+          "type": "file"
+        },
+        {
+          "x": 400,
+          "y": 190,
+          "type": "link",
+          "path": "/Applications"
+        }
+      ]
+    },
     "win": {
       "icon": "build/icon.png",
       "target": [
         "nsis",
-        "portable"
+        "msi"
       ]
     },
     "nsis": {
       "oneClick": false,
-      "allowToChangeInstallationDirectory": true
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true
+    },
+    "msi": {
+      "oneClick": false,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true
     },
     "linux": {
       "icon": "build/icon.png",

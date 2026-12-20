@@ -268,6 +268,19 @@
     }
   });
 
+  const chkAutoLaunch = document.getElementById('chk-auto-launch');
+  if (api && typeof api.getAutoLaunch === 'function') {
+    api.getAutoLaunch().then((enabled) => {
+      chkAutoLaunch.checked = Boolean(enabled);
+    });
+  }
+  chkAutoLaunch.addEventListener('change', async () => {
+    if (!api || typeof api.setAutoLaunch !== 'function') return;
+    const active = await api.setAutoLaunch(chkAutoLaunch.checked);
+    chkAutoLaunch.checked = Boolean(active);
+    say(active ? 'Start on login enabled.' : 'Start on login disabled.', 2600);
+  });
+
   document.querySelectorAll('.scale-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const s = parseFloat(btn.dataset.scale);
@@ -592,6 +605,8 @@
         setAnimationMode(payload.mode, true);
       } else if (type === 'set-unit' && payload?.unitId) {
         setUnit(payload.unitId, true);
+      } else if (type === 'sync-auto-launch') {
+        chkAutoLaunch.checked = Boolean(payload?.enabled);
       } else if (type === 'set-ghost-lock') {
         state.ghostLocked = Boolean(payload?.locked);
         say(state.ghostLocked ? 'Click-through Ghost Mode locked.' : 'Interactive control restored.');
