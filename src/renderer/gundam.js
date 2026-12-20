@@ -1,0 +1,924 @@
+/**
+ * Gundam SEED Destiny Core Roster — Studio-Anime Sprite + 60 FPS Canvas VFX Engine
+ * Units: ZGMF-X20A Strike Freedom, ZGMF-X19A Infinite Justice, ORB-01 Akatsuki
+ * 11 Animations: idle, patrol, full_burst, dragoon_orbit, beam_shield, beam_saber,
+ *                overdrive, radar_scan, barrel_roll, salute, sleep
+ */
+
+const ANIMATION_MODES = [
+  'idle',
+  'patrol',
+  'full_burst',
+  'dragoon_orbit',
+  'beam_shield',
+  'beam_saber',
+  'overdrive',
+  'radar_scan',
+  'barrel_roll',
+  'salute',
+  'sleep',
+];
+
+const UNIT_ROSTER = {
+  strike_freedom: {
+    id: 'strike_freedom',
+    code: 'X20A',
+    name: 'Strike Freedom',
+    fullName: 'ZGMF-X20A Strike Freedom Gundam',
+    pilot: 'Kira Yamato',
+    accent: '#22D3EE',
+    secondary: '#F59E0B',
+    beamPrimary: '#F472B6',
+    beamSecondary: '#38BDF8',
+    saberColor: '#22D3EE',
+    shieldColor: [34, 211, 238],
+    wingsColor: [34, 211, 238],
+    wingsCore: [224, 242, 254],
+    podBody: '#172554',
+    podTrim: '#F59E0B',
+    podStripe: '#2563EB',
+    sprites: {
+      idle: 'assets/sprites/idle.png',
+      patrol: 'assets/sprites/patrol.png',
+      full_burst: 'assets/sprites/full_burst.png',
+      beam_shield: 'assets/sprites/beam_shield.png',
+      sleep: 'assets/sprites/sleep.png',
+    },
+    quips: [
+      'ZGMF-X20A Strike Freedom, systems green!',
+      'Super DRAGOON telemetry nominal.',
+      'Hyper-Deuterion engine at 100% output.',
+      'Need a Full Burst? Trigger ⚡ anytime!',
+    ],
+  },
+  infinite_justice: {
+    id: 'infinite_justice',
+    code: 'X19A',
+    name: 'Infinite Justice',
+    fullName: 'ZGMF-X19A Infinite Justice Gundam',
+    pilot: 'Athrun Zala',
+    accent: '#FB7185',
+    secondary: '#34D399',
+    beamPrimary: '#34D399',
+    beamSecondary: '#FB7185',
+    saberColor: '#FB7185',
+    shieldColor: [52, 211, 153],
+    wingsColor: [251, 113, 133],
+    wingsCore: [255, 241, 242],
+    podBody: '#881337',
+    podTrim: '#E2E8F0',
+    podStripe: '#FB7185',
+    sprites: {
+      idle: 'assets/sprites/ij_idle.png',
+      patrol: 'assets/sprites/ij_idle.png',
+      full_burst: 'assets/sprites/ij_idle.png',
+      beam_shield: 'assets/sprites/ij_idle.png',
+      sleep: 'assets/sprites/ij_idle.png',
+    },
+    quips: [
+      'ZGMF-X19A Infinite Justice, Fatum-01 ready!',
+      'Athrun Zala, Infinite Justice launching!',
+      'Super Lacerta beam sabers charged.',
+      'Perimeter secured. Standing by for orders.',
+    ],
+  },
+  akatsuki: {
+    id: 'akatsuki',
+    code: 'ORB-01',
+    name: 'Akatsuki',
+    fullName: 'ORB-01 Akatsuki Gundam (Shiranui)',
+    pilot: 'Mu La Flaga',
+    accent: '#FDE047',
+    secondary: '#F59E0B',
+    beamPrimary: '#FDE047',
+    beamSecondary: '#FB923C',
+    saberColor: '#FDE047',
+    shieldColor: [251, 191, 36],
+    wingsColor: [251, 191, 36],
+    wingsCore: [255, 251, 235],
+    podBody: '#B45309',
+    podTrim: '#FDE047',
+    podStripe: '#F59E0B',
+    sprites: {
+      idle: 'assets/sprites/akatsuki_idle.png',
+      patrol: 'assets/sprites/akatsuki_combat.png',
+      full_burst: 'assets/sprites/akatsuki_combat.png',
+      beam_shield: 'assets/sprites/akatsuki_combat.png',
+      sleep: 'assets/sprites/akatsuki_idle.png',
+    },
+    quips: [
+      'ORB-01 Akatsuki, Yata-no-Kagami mirror coating nominal!',
+      'Making the impossible possible — Shiranui pack online!',
+      'Golden DRAGOON turrets locked on target.',
+      'Beam reflection field at maximum efficiency.',
+    ],
+  },
+};
+
+function lerp(a, b, t) {
+  return a + (b - a) * t;
+}
+
+function clamp(v, min, max) {
+  return Math.max(min, Math.min(max, v));
+}
+
+class StrikeFreedomRenderer {
+  constructor(canvas) {
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.unitId = 'strike_freedom';
+    this.unit = UNIT_ROSTER[this.unitId];
+    this.mode = 'idle';
+    this.previousMode = 'idle';
+    this.modeTime = 0;
+    this.time = 0;
+    this.scale = 1.0;
+
+    // Preload all unit sprites
+    this.spriteCache = {};
+    this.preloadAllSprites();
+
+    // Cross-fade sprite transition state
+    this.currentSpriteSrc = this.resolveSpriteSrc('idle');
+    this.prevSpriteSrc = this.currentSpriteSrc;
+    this.spriteBlend = 1.0;
+
+    // Interactive / physics state
+    this.isDragging = false;
+    this.dragTilt = 0;
+    this.targetDragTilt = 0;
+    this.facing = 1;
+    this.eyeLookX = 0;
+    this.eyeLookY = 0;
+    this.saluteTimer = 0;
+    this.rollAngle = 0;
+
+    // Smoothly interpolated VFX rig parameters
+    this.rig = {
+      wingsOfLight: 0.0, // Clean zero in idle so dark desktops stay crystal sharp!
+      dragoonOrbit: 0.0,
+      beamFire: 0.0,
+      shieldAlpha: 0.0,
+      saberAlpha: 0.0,
+      overdriveAlpha: 0.0,
+      radarAlpha: 0.0,
+      sleepBlend: 0.0,
+      leanAngle: 0.0,
+      saluteBoost: 0.0,
+    };
+
+    this.particles = [];
+    this.center = { x: 230, y: 132 };
+    this.resize();
+  }
+
+  preloadAllSprites() {
+    for (const unit of Object.values(UNIT_ROSTER)) {
+      for (const src of Object.values(unit.sprites)) {
+        if (!this.spriteCache[src]) {
+          const img = new Image();
+          img.src = src;
+          this.spriteCache[src] = img;
+        }
+      }
+    }
+  }
+
+  resolveSpriteSrc(mode) {
+    const s = this.unit.sprites;
+    if (mode === 'patrol' || mode === 'barrel_roll') return s.patrol || s.idle;
+    if (mode === 'full_burst' || mode === 'overdrive' || mode === 'beam_saber') return s.full_burst || s.idle;
+    if (mode === 'beam_shield') return s.beam_shield || s.idle;
+    if (mode === 'sleep') return s.sleep || s.idle;
+    return s.idle;
+  }
+
+  setUnit(unitId) {
+    if (!UNIT_ROSTER[unitId] || this.unitId === unitId) return;
+    this.unitId = unitId;
+    this.unit = UNIT_ROSTER[unitId];
+    const nextSrc = this.resolveSpriteSrc(this.mode);
+    if (nextSrc !== this.currentSpriteSrc) {
+      this.prevSpriteSrc = this.currentSpriteSrc;
+      this.currentSpriteSrc = nextSrc;
+      this.spriteBlend = 0.0;
+    }
+  }
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = this.canvas.getBoundingClientRect();
+    const w = Math.max(300, Math.round(rect.width || 460));
+    const h = Math.max(240, Math.round(rect.height || 260));
+    this.canvas.width = Math.round(w * dpr);
+    this.canvas.height = Math.round(h * dpr);
+    this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    this.width = w;
+    this.height = h;
+    this.center = { x: w * 0.5, y: h * 0.53 };
+  }
+
+  setMode(mode) {
+    if (!ANIMATION_MODES.includes(mode)) return;
+    if (this.mode !== mode) {
+      this.previousMode = this.mode;
+      this.mode = mode;
+      this.modeTime = 0;
+      if (mode === 'salute') this.saluteTimer = 2.4;
+      if (mode === 'barrel_roll') this.rollAngle = 0;
+
+      const nextSrc = this.resolveSpriteSrc(mode);
+      if (nextSrc !== this.currentSpriteSrc) {
+        this.prevSpriteSrc = this.currentSpriteSrc;
+        this.currentSpriteSrc = nextSrc;
+        this.spriteBlend = 0.0;
+      }
+    }
+  }
+
+  triggerSalute() {
+    if (this.mode !== 'salute') {
+      this.previousMode = this.mode === 'sleep' ? 'idle' : this.mode;
+    }
+    this.setMode('salute');
+    this.saluteTimer = 2.2;
+  }
+
+  setScale(scale) {
+    this.scale = clamp(scale, 0.72, 1.25);
+  }
+
+  setDragging(dragging, vx = 0) {
+    this.isDragging = dragging;
+    this.targetDragTilt = dragging ? clamp(vx * 0.022, -0.32, 0.32) : 0;
+  }
+
+  setFacing(dir) {
+    this.facing = dir < 0 ? -1 : 1;
+  }
+
+  setPointerLook(clientX, clientY) {
+    const rect = this.canvas.getBoundingClientRect();
+    const lx = clientX - rect.left - this.center.x;
+    const ly = clientY - rect.top - this.center.y;
+    this.eyeLookX = clamp(lx / 150, -1, 1);
+    this.eyeLookY = clamp(ly / 150, -1, 1);
+  }
+
+  hitTest(localX, localY) {
+    const dx = (localX - this.center.x) / this.scale;
+    const dy = (localY - this.center.y) / this.scale;
+    const rx = this.mode === 'sleep' ? 88 : 132;
+    const ry = 108;
+    return (dx * dx) / (rx * rx) + (dy * dy) / (ry * ry) <= 1.0;
+  }
+
+  spawnParticle(p) {
+    if (this.particles.length > 100) this.particles.shift();
+    this.particles.push(p);
+  }
+
+  update(dt) {
+    const clampedDt = Math.min(dt, 0.05);
+    this.time += clampedDt;
+    this.modeTime += clampedDt;
+
+    if (this.spriteBlend < 1.0) {
+      this.spriteBlend = Math.min(1.0, this.spriteBlend + clampedDt * 5.2);
+    }
+
+    if (this.mode === 'salute') {
+      this.saluteTimer -= clampedDt;
+      if (this.saluteTimer <= 0) {
+        this.setMode(this.previousMode === 'salute' ? 'idle' : this.previousMode);
+      }
+    }
+
+    if (this.mode === 'barrel_roll') {
+      this.rollAngle += clampedDt * 5.2;
+    } else {
+      this.rollAngle = lerp(this.rollAngle, 0, 1 - Math.exp(-clampedDt * 8));
+    }
+
+    const targets = {
+      wingsOfLight: 0.0, // Clean crisp silhouette in idle!
+      dragoonOrbit: 0.0,
+      beamFire: 0.0,
+      shieldAlpha: 0.0,
+      saberAlpha: 0.0,
+      overdriveAlpha: 0.0,
+      radarAlpha: 0.0,
+      sleepBlend: 0.0,
+      leanAngle: 0.0,
+      saluteBoost: 0.0,
+    };
+
+    if (this.mode === 'patrol') {
+      targets.wingsOfLight = 0.72;
+      targets.leanAngle = 0.14 * this.facing;
+    } else if (this.mode === 'full_burst') {
+      targets.wingsOfLight = 1.0;
+      targets.beamFire = 1.0;
+    } else if (this.mode === 'dragoon_orbit') {
+      targets.wingsOfLight = 0.48;
+      targets.dragoonOrbit = 1.0;
+    } else if (this.mode === 'beam_shield') {
+      targets.wingsOfLight = 0.25;
+      targets.shieldAlpha = 1.0;
+    } else if (this.mode === 'beam_saber') {
+      targets.wingsOfLight = 0.62;
+      targets.saberAlpha = 1.0;
+    } else if (this.mode === 'overdrive') {
+      targets.wingsOfLight = 1.0;
+      targets.overdriveAlpha = 1.0;
+    } else if (this.mode === 'radar_scan') {
+      targets.radarAlpha = 1.0;
+    } else if (this.mode === 'barrel_roll') {
+      targets.wingsOfLight = 0.85;
+    } else if (this.mode === 'salute') {
+      targets.wingsOfLight = 0.75;
+      targets.saluteBoost = 1.0;
+    } else if (this.mode === 'sleep') {
+      targets.sleepBlend = 1.0;
+    }
+
+    if (this.isDragging) {
+      targets.wingsOfLight = Math.max(targets.wingsOfLight, 0.45);
+    }
+
+    const rate = 1 - Math.exp(-clampedDt * 7.5);
+    for (const key of Object.keys(targets)) {
+      this.rig[key] = lerp(this.rig[key], targets[key], rate);
+    }
+    this.dragTilt = lerp(this.dragTilt, this.targetDragTilt, rate);
+
+    // Emit ambient particles
+    if (this.mode === 'sleep') {
+      if (Math.random() < clampedDt * 1.4) {
+        this.spawnParticle({
+          type: 'zzz',
+          x: this.center.x + 26 * this.scale,
+          y: this.center.y - 68 * this.scale,
+          vx: 10 + Math.random() * 10,
+          vy: -22 - Math.random() * 10,
+          life: 0,
+          maxLife: 2.0,
+          size: 12 + Math.random() * 4,
+        });
+      }
+    } else if (this.mode === 'overdrive') {
+      if (Math.random() < clampedDt * 34) {
+        const rx = (Math.random() - 0.5) * 140 * this.scale;
+        this.spawnParticle({
+          type: 'overdrive_mote',
+          x: this.center.x + rx,
+          y: this.center.y + (75 + Math.random() * 20) * this.scale,
+          vx: (Math.random() - 0.5) * 16,
+          vy: -80 - Math.random() * 70,
+          life: 0,
+          maxLife: 0.7 + Math.random() * 0.45,
+          size: 2.2 + Math.random() * 2.8,
+        });
+      }
+    } else if (this.mode !== 'idle' || Math.random() < 0.35) {
+      const sparkRate =
+        this.mode === 'full_burst' || this.mode === 'barrel_roll'
+          ? 24
+          : this.mode === 'patrol' || this.mode === 'beam_saber'
+            ? 15
+            : 4;
+      if (Math.random() < clampedDt * sparkRate) {
+        const spread = (Math.random() - 0.5) * 58 * this.scale;
+        this.spawnParticle({
+          type: this.mode === 'full_burst' ? 'gold_spark' : 'unit_spark',
+          x: this.center.x + spread,
+          y: this.center.y + (55 + Math.random() * 22) * this.scale,
+          vx: (Math.random() - 0.5) * 32 - (this.mode === 'patrol' ? this.facing * 50 : 0),
+          vy: 28 + Math.random() * 34,
+          life: 0,
+          maxLife: 0.5 + Math.random() * 0.4,
+          size: 2.0 + Math.random() * 2.2,
+        });
+      }
+    }
+
+    for (let i = this.particles.length - 1; i >= 0; i -= 1) {
+      const p = this.particles[i];
+      p.life += clampedDt;
+      p.x += p.vx * clampedDt;
+      p.y += p.vy * clampedDt;
+      if (p.life >= p.maxLife) {
+        this.particles.splice(i, 1);
+      }
+    }
+  }
+
+  drawSpriteFit(ctx, src, alpha, targetHeight) {
+    const img = this.spriteCache[src];
+    if (!img || !img.complete || img.naturalWidth === 0) return;
+    const aspect = img.naturalWidth / img.naturalHeight;
+    let drawH = targetHeight;
+    let drawW = drawH * aspect;
+    const maxW = 350;
+    if (drawW > maxW) {
+      drawW = maxW;
+      drawH = drawW / aspect;
+    }
+
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
+    ctx.restore();
+  }
+
+  render() {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, this.width, this.height);
+
+    const t = this.time;
+    const hoverAmp = this.mode === 'sleep' ? 2.5 : this.mode === 'overdrive' ? 4.5 : 5.2;
+    const hoverFreq = this.mode === 'sleep' ? 1.4 : this.mode === 'overdrive' ? 6.5 : 2.3;
+    const hoverY = Math.sin(t * hoverFreq) * hoverAmp - this.rig.saluteBoost * 8;
+    const shakeX = this.rig.overdriveAlpha > 0.3 ? Math.sin(t * 48) * 1.4 * this.rig.overdriveAlpha : 0;
+    const recoilY = this.rig.beamFire > 0.5 ? Math.sin(t * 30) * 1.4 * this.rig.beamFire : 0;
+    const breatheScale = 1 + Math.sin(t * 2.3) * 0.011;
+
+    // 1. Subtle Hover Halo underneath feet
+    this.drawHoverHalo(ctx, this.center.x, this.center.y + 102 * this.scale, t);
+
+    // 2. Back-layer orbiting Super DRAGOON pods (z < 0)
+    if (this.rig.dragoonOrbit > 0.05) {
+      this.drawOrbitingDragoons(ctx, 'back');
+    }
+
+    // 3. Tactical Radar Scan backdrop ring
+    if (this.rig.radarAlpha > 0.05) {
+      this.drawRadarScan(ctx, t);
+    }
+
+    ctx.save();
+    ctx.translate(this.center.x + shakeX, this.center.y + hoverY + recoilY);
+    const flipX = this.mode === 'patrol' ? this.facing : 1;
+    const rollSquash = this.mode === 'barrel_roll' ? Math.cos(this.rollAngle) : 1;
+    const effectiveScaleX = this.scale * breatheScale * flipX * (Math.abs(rollSquash) < 0.12 ? 0.12 * Math.sign(rollSquash || 1) : rollSquash);
+    ctx.scale(effectiveScaleX, this.scale * breatheScale);
+    ctx.rotate(this.rig.leanAngle * flipX + this.dragTilt * flipX + (this.mode === 'barrel_roll' ? Math.sin(this.rollAngle) * 0.22 : 0));
+
+    // 4. Polished Luminous Voiture Lumiere Wings of Light (additive blending, bounded inside canvas!)
+    if (this.rig.wingsOfLight > 0.04) {
+      this.drawPolishedWingsOfLight(ctx, t);
+    }
+
+    // 5. Overdrive Rising Energy Aura behind unit
+    if (this.rig.overdriveAlpha > 0.05) {
+      this.drawOverdriveAura(ctx, t);
+    }
+
+    // 6. Studio-Anime Gundam Sprite (with smooth cross-fade)
+    const targetH = 216;
+    if (this.spriteBlend < 1.0) {
+      this.drawSpriteFit(ctx, this.prevSpriteSrc, 1.0 - this.spriteBlend, targetH);
+    }
+    this.drawSpriteFit(ctx, this.currentSpriteSrc, this.spriteBlend, targetH);
+
+    // 7. Golden V-fin Star Glint
+    const glintPhase = (t * 0.85) % 4.5;
+    if (glintPhase < 0.45 || this.mode === 'salute' || this.mode === 'overdrive') {
+      const gAlpha = this.mode === 'salute' || this.mode === 'overdrive' ? 0.95 : Math.sin((glintPhase / 0.45) * Math.PI);
+      this.drawStarGlint(ctx, 10, -64, 11 * gAlpha, gAlpha);
+    }
+
+    // 8. HiMAT Full Burst Multi-Beam Volley FX
+    if (this.rig.beamFire > 0.15) {
+      this.drawFullBurstBeams(ctx, t);
+    }
+
+    // 9. MX2200 Dual Hexagonal Beam Shields
+    if (this.rig.shieldAlpha > 0.05) {
+      this.drawBeamShields(ctx, t);
+    }
+
+    // 10. Twin Beam Saber Cross-Slash FX
+    if (this.rig.saberAlpha > 0.05) {
+      this.drawBeamSaberSlash(ctx, t);
+    }
+
+    ctx.restore();
+
+    // 11. Front-layer orbiting Super DRAGOON pods (z >= 0)
+    if (this.rig.dragoonOrbit > 0.05) {
+      this.drawOrbitingDragoons(ctx, 'front');
+    }
+
+    // 12. Thruster sparks, overdrive motes & standby Zzz
+    this.drawParticles(ctx);
+  }
+
+  drawHoverHalo(ctx, x, y, t) {
+    ctx.save();
+    const [wr, wg, wb] = this.unit.wingsColor;
+    const pulse = 0.86 + Math.sin(t * 3.5) * 0.14;
+    const rx = (50 + this.rig.wingsOfLight * 18) * this.scale * pulse;
+    const ry = 10 * this.scale;
+    const grad = ctx.createRadialGradient(x, y, 2, x, y, rx);
+    const alpha = this.mode === 'idle' ? 0.18 : 0.34;
+    grad.addColorStop(0, `rgba(${wr}, ${wg}, ${wb}, ${alpha})`);
+    grad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  /**
+   * Polished Voiture Lumiere Wings of Light:
+   * - Uses additive blending ('lighter') for luminous neon plasma on BOTH dark & light desktops
+   * - Swept curved energy plumes + crisp white-hot inner filaments + soft radial core glow
+   * - Stays cleanly inside canvas bounds (never clipped at top edge)
+   */
+  drawPolishedWingsOfLight(ctx, t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const power = this.rig.wingsOfLight * (0.82 + Math.sin(t * 9) * 0.12);
+    const [wr, wg, wb] = this.unit.wingsColor;
+    const [cr, cg, cb] = this.unit.wingsCore;
+
+    // Soft central backpack reactor radiance
+    const coreGrad = ctx.createRadialGradient(0, -18, 6, 0, -18, 86);
+    coreGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.36 * power})`);
+    coreGrad.addColorStop(0.45, `rgba(${wr}, ${wg}, ${wb}, ${0.22 * power})`);
+    coreGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+    ctx.fillStyle = coreGrad;
+    ctx.beginPath();
+    ctx.arc(0, -18, 86, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 4 sleek, tapered luminous energy ribbons per side (strictly within horizontal/vertical margins)
+    const angles = [-0.56, -0.22, 0.12, 0.46];
+    const lengths = [138, 152, 144, 120];
+
+    for (const side of [-1, 1]) {
+      for (let i = 0; i < 4; i += 1) {
+        const flutter = Math.sin(t * 7 + i * 1.3) * 0.028;
+        const len = lengths[i] * (0.88 + power * 0.16);
+
+        ctx.save();
+        ctx.translate(side * 14, -22 + i * 4);
+        ctx.rotate(side * (angles[i] + flutter));
+
+        // Outer soft plasma feather
+        const outerGrad = ctx.createLinearGradient(0, 0, side * len, 0);
+        outerGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.52 * power})`);
+        outerGrad.addColorStop(0.32, `rgba(${wr}, ${wg}, ${wb}, ${0.42 * power})`);
+        outerGrad.addColorStop(0.75, `rgba(${wr}, ${wg}, ${wb}, ${0.14 * power})`);
+        outerGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+
+        ctx.fillStyle = outerGrad;
+        ctx.beginPath();
+        ctx.moveTo(0, -4);
+        ctx.quadraticCurveTo(side * len * 0.45, -18, side * len, -2);
+        ctx.quadraticCurveTo(side * len * 0.45, 11, 0, 5);
+        ctx.closePath();
+        ctx.fill();
+
+        // Crisp luminous inner filament streak
+        const innerGrad = ctx.createLinearGradient(0, 0, side * len * 0.85, 0);
+        innerGrad.addColorStop(0, `rgba(${cr}, ${cg}, ${cb}, ${0.85 * power})`);
+        innerGrad.addColorStop(0.55, `rgba(${wr}, ${wg}, ${wb}, ${0.38 * power})`);
+        innerGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+
+        ctx.strokeStyle = innerGrad;
+        ctx.lineWidth = 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(side * 4, 0);
+        ctx.quadraticCurveTo(side * len * 0.42, -5, side * len * 0.82, -1);
+        ctx.stroke();
+
+        ctx.restore();
+      }
+    }
+    ctx.restore();
+  }
+
+  drawOverdriveAura(ctx, t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const a = this.rig.overdriveAlpha;
+    const [wr, wg, wb] = this.unit.wingsColor;
+
+    // Expanding SEED Mode / Hyper-Deuterion shockwave rings
+    for (let k = 0; k < 2; k += 1) {
+      const phase = ((t * 1.4 + k * 0.5) % 1);
+      const r = 24 + phase * 115;
+      const ringAlpha = (1 - phase) * 0.65 * a;
+      ctx.strokeStyle = k === 0 ? `rgba(253, 224, 71, ${ringAlpha})` : `rgba(${wr}, ${wg}, ${wb}, ${ringAlpha})`;
+      ctx.lineWidth = 2.5 * (1 - phase) + 0.8;
+      ctx.beginPath();
+      ctx.arc(0, -10, r, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawBeamSaberSlash(ctx, t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const a = this.rig.saberAlpha;
+    const swing = Math.sin(t * 7.5);
+    const sweepAngle = swing * 0.65;
+
+    // Twin crossed plasma beam saber sweeping arcs!
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.rotate(side * 0.35 + sweepAngle * side);
+
+      const arcGrad = ctx.createLinearGradient(-110, -40, 110, 40);
+      arcGrad.addColorStop(0, 'rgba(255,255,255,0)');
+      arcGrad.addColorStop(0.3, this.unit.saberColor);
+      arcGrad.addColorStop(0.5, '#FFFFFF');
+      arcGrad.addColorStop(0.7, this.unit.saberColor);
+      arcGrad.addColorStop(1, 'rgba(255,255,255,0)');
+
+      ctx.strokeStyle = arcGrad;
+      ctx.globalAlpha = 0.85 * a;
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, -8, 102, -0.75, 0.75);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.globalAlpha = 0.95 * a;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, -8, 102, -0.62, 0.62);
+      ctx.stroke();
+      ctx.restore();
+    }
+    ctx.restore();
+  }
+
+  drawRadarScan(ctx, t) {
+    ctx.save();
+    const a = this.rig.radarAlpha;
+    const cx = this.center.x;
+    const cy = this.center.y - 4 * this.scale;
+    const r = 104 * this.scale;
+
+    ctx.translate(cx, cy);
+
+    // Outer dashed tactical reticle
+    ctx.strokeStyle = `rgba(34, 211, 238, ${0.48 * a})`;
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([8, 6]);
+    ctx.save();
+    ctx.rotate(t * 0.8);
+    ctx.beginPath();
+    ctx.arc(0, 0, r, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Inner counter-rotating ring
+    ctx.setLineDash([4, 8]);
+    ctx.strokeStyle = `rgba(251, 191, 36, ${0.45 * a})`;
+    ctx.save();
+    ctx.rotate(-t * 1.2);
+    ctx.beginPath();
+    ctx.arc(0, 0, r * 0.68, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+    ctx.setLineDash([]);
+
+    // Rotating sonar sweep sector
+    const sweep = (t * 2.4) % (Math.PI * 2);
+    ctx.fillStyle = `rgba(34, 211, 238, ${0.14 * a})`;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.arc(0, 0, r, sweep, sweep + 0.65);
+    ctx.closePath();
+    ctx.fill();
+
+    // Target lock-on corners
+    ctx.strokeStyle = `rgba(52, 211, 153, ${0.72 * a})`;
+    ctx.lineWidth = 2;
+    const b = r * 0.86;
+    const len = 12;
+    for (const [sx, sy] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+      ctx.beginPath();
+      ctx.moveTo(sx * b, sy * (b - len));
+      ctx.lineTo(sx * b, sy * b);
+      ctx.lineTo(sx * (b - len), sy * b);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  drawFullBurstBeams(ctx, t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const power = this.rig.beamFire * (0.82 + Math.sin(t * 36) * 0.18);
+
+    const drawBeam = (x0, y0, x1, y1, width, outerColor) => {
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = outerColor;
+      ctx.globalAlpha = 0.62 * power;
+      ctx.lineWidth = width * 2.2;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+
+      ctx.strokeStyle = '#FFFBEB';
+      ctx.globalAlpha = 0.96 * power;
+      ctx.lineWidth = width * 0.72;
+      ctx.beginPath();
+      ctx.moveTo(x0, y0);
+      ctx.lineTo(x1, y1);
+      ctx.stroke();
+
+      const g = ctx.createRadialGradient(x0, y0, 1, x0, y0, width * 2.4);
+      g.addColorStop(0, `rgba(255, 251, 235, ${0.95 * power})`);
+      g.addColorStop(0.5, outerColor);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(x0, y0, width * 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    };
+
+    // Dual Beam Rifle blasts
+    drawBeam(-102, -32, -220, -46, 5.0, this.unit.beamPrimary);
+    drawBeam(102, -32, 220, -46, 5.0, this.unit.beamPrimary);
+
+    // Dual Hip Railgun / Wing Cannon beams
+    drawBeam(-66, 12, -206, 40, 3.8, this.unit.beamSecondary);
+    drawBeam(66, 12, 206, 40, 3.8, this.unit.beamSecondary);
+
+    // Central core charge glow + shockwave ring
+    const cg = ctx.createRadialGradient(0, -14, 2, 0, -14, 24);
+    cg.addColorStop(0, `rgba(255, 251, 235, ${0.95 * power})`);
+    cg.addColorStop(0.45, `rgba(253, 224, 71, ${0.72 * power})`);
+    cg.addColorStop(1, 'rgba(245, 158, 11, 0)');
+    ctx.fillStyle = cg;
+    ctx.beginPath();
+    ctx.arc(0, -14, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.strokeStyle = `rgba(253, 224, 71, ${0.7 * power})`;
+    ctx.lineWidth = 2.2;
+    const pulseR = 10 + ((t * 52) % 28);
+    ctx.beginPath();
+    ctx.arc(0, -14, pulseR, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  drawBeamShields(ctx, t) {
+    const a = this.rig.shieldAlpha;
+    const pulse = 0.88 + Math.sin(t * 10) * 0.12;
+    const [sr, sg, sb] = this.unit.shieldColor;
+    const positions = [
+      { x: -58, y: -24, rot: -0.22 },
+      { x: 64, y: -26, rot: 0.22 },
+    ];
+
+    for (const pos of positions) {
+      ctx.save();
+      ctx.translate(pos.x, pos.y);
+      ctx.rotate(pos.rot);
+
+      const grad = ctx.createRadialGradient(0, 0, 4, 0, 0, 42);
+      grad.addColorStop(0, `rgba(240, 253, 255, ${0.74 * a})`);
+      grad.addColorStop(0.55, `rgba(${sr}, ${sg}, ${sb}, ${0.44 * a})`);
+      grad.addColorStop(1, `rgba(${sr}, ${sg}, ${sb}, ${0.08 * a})`);
+
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = `rgba(${sr}, ${sg}, ${sb}, ${0.95 * a * pulse})`;
+      ctx.lineWidth = 2.2;
+
+      ctx.beginPath();
+      for (let i = 0; i < 6; i += 1) {
+        const ang = (i * Math.PI) / 3;
+        const rx = Math.cos(ang) * 24 * pulse;
+        const ry = Math.sin(ang) * 40 * pulse;
+        if (i === 0) ctx.moveTo(rx, ry);
+        else ctx.lineTo(rx, ry);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.65 * a})`;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 10 * pulse, 18 * pulse, 0, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
+  drawOrbitingDragoons(ctx, layer) {
+    const t = this.time;
+    const count = 8;
+    const radiusX = 148 * this.scale * this.rig.dragoonOrbit;
+    const radiusY = 42 * this.scale * this.rig.dragoonOrbit;
+    const [wr, wg, wb] = this.unit.wingsColor;
+
+    for (let i = 0; i < count; i += 1) {
+      const a = t * 1.95 + (i * Math.PI * 2) / count;
+      const z = Math.sin(a);
+      if (layer === 'back' && z >= 0) continue;
+      if (layer === 'front' && z < 0) continue;
+
+      const x = this.center.x + Math.cos(a) * radiusX;
+      const y = this.center.y - 6 * this.scale + z * radiusY + Math.sin(t * 4 + i) * 5;
+      const podScale = (0.78 + (z + 1) * 0.16) * this.scale;
+
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(podScale, podScale);
+      ctx.rotate(Math.atan2(Math.cos(a) * 0.28, 1) * 0.6);
+
+      const tailGrad = ctx.createRadialGradient(-18, 0, 1, -18, 0, 16);
+      tailGrad.addColorStop(0, `rgba(${wr}, ${wg}, ${wb}, 0.92)`);
+      tailGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+      ctx.fillStyle = tailGrad;
+      ctx.beginPath();
+      ctx.arc(-18, 0, 16, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = this.unit.podBody;
+      ctx.strokeStyle = this.unit.podTrim;
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-16, -4.5);
+      ctx.lineTo(14, -3.5);
+      ctx.lineTo(22, 0);
+      ctx.lineTo(14, 3.5);
+      ctx.lineTo(-16, 4.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = this.unit.podStripe;
+      ctx.fillRect(-10, -2, 20, 4);
+
+      ctx.fillStyle = '#6EE7B7';
+      ctx.beginPath();
+      ctx.arc(19, 0, 2.7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
+  }
+
+  drawStarGlint(ctx, x, y, radius, alpha) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.fillStyle = `rgba(255, 251, 235, ${alpha})`;
+    ctx.beginPath();
+    for (let i = 0; i < 8; i += 1) {
+      const r = i % 2 === 0 ? radius : radius * 0.22;
+      const a = (i * Math.PI) / 4;
+      if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  drawParticles(ctx) {
+    ctx.save();
+    const [wr, wg, wb] = this.unit.wingsColor;
+    for (const p of this.particles) {
+      const alpha = 1 - p.life / p.maxLife;
+      if (p.type === 'zzz') {
+        ctx.font = `700 ${Math.round(p.size)}px system-ui, -apple-system, sans-serif`;
+        ctx.fillStyle = `rgba(125, 211, 252, ${alpha * 0.92})`;
+        ctx.fillText('Z', p.x, p.y);
+      } else if (p.type === 'gold_spark' || p.type === 'overdrive_mote') {
+        ctx.fillStyle = p.type === 'overdrive_mote' ? `rgba(253, 224, 71, ${alpha * 0.9})` : `rgba(253, 224, 71, ${alpha})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = `rgba(${wr}, ${wg}, ${wb}, ${alpha * 0.85})`;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size * alpha, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+}
+
+window.StrikeFreedomRenderer = StrikeFreedomRenderer;
+window.STRIKE_FREEDOM_MODES = ANIMATION_MODES;
+window.GUNDAM_ROSTER = UNIT_ROSTER;

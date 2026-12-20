@@ -1,0 +1,27 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+contextBridge.exposeInMainWorld('strikeFreedomAPI', {
+  platform: process.platform,
+  setIgnoreMouseEvents: (ignore, options = { forward: true }) => {
+    ipcRenderer.send('window:set-ignore-mouse', ignore, options);
+  },
+  moveWindow: (x, y) => {
+    ipcRenderer.send('window:move', { x: Math.round(x), y: Math.round(y) });
+  },
+  getWindowBounds: () => ipcRenderer.invoke('window:get-bounds'),
+  getWorkArea: () => ipcRenderer.invoke('screen:get-work-area'),
+  resetPosition: () => ipcRenderer.send('window:reset-position'),
+  setAlwaysOnTop: (enabled) => ipcRenderer.send('window:set-always-on-top', Boolean(enabled)),
+  notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
+  quit: () => ipcRenderer.send('app:quit'),
+  onTelemetry: (callback) => {
+    const handler = (_event, data) => callback(data);
+    ipcRenderer.on('telemetry:update', handler);
+    return () => ipcRenderer.removeListener('telemetry:update', handler);
+  },
+  onCommand: (callback) => {
+    const handler = (_event, cmd) => callback(cmd);
+    ipcRenderer.on('app:command', handler);
+    return () => ipcRenderer.removeListener('app:command', handler);
+  },
+});

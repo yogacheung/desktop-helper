@@ -1,0 +1,343 @@
+const {
+  app,
+  BrowserWindow,
+  ipcMain,
+  Tray,
+  Menu,
+  nativeImage,
+  screen,
+  Notification,
+  globalShortcut,
+} = require('electron');
+const path = require('node:path');
+const fs = require('node:fs');
+const { SystemMonitor } = require('./systemMonitor');
+const { createStrikeFreedomTrayPng } = require('./trayIcon');
+
+// Linux transparency fix: ensure ARGB visuals are enabled before app ready
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-transparent-visuals');
+}
+
+const WINDOW_WIDTH = 460;
+const WINDOW_HEIGHT = 540;
+
+let mainWindow = null;
+let tray = null;
+let monitorTimer = null;
+let isAlwaysOnTop = true;
+let isClickThroughLocked = false;
+const systemMonitor = new SystemMonitor();
+
+function getStateFilePath() {
+  return path.join(app.getPath('userData'), 'window-state.json');
+}
+
+function loadWindowPosition() {
+  try {
+    const raw = fs.readFileSync(getStateFilePath(), 'utf8');
+    const parsed = JSON.parse(raw);
+    if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+      return { x: parsed.x, y: parsed.y };
+    }
+  } catch {
+    // ignore missing or corrupt state file
+  }
+  return getDefaultPosition();
+}
+
+function saveWindowPosition(x, y) {
+  try {
+    fs.writeFileSync(getStateFilePath(), JSON.stringify({ x, y }, null, 2), 'utf8');
+  } catch {
+    // ignore write failures
+  }
+}
+
+function getDefaultPosition() {
+  const workArea = screen.getPrimaryDisplay().workArea;
+  return {
+    x: Math.round(workArea.x + workArea.width - WINDOW_WIDTH - 20),
+    y: Math.round(workArea.y + workArea.height - WINDOW_HEIGHT - 12),
+  };
+}
+
+function clampToDisplays(x, y) {
+  const displays = screen.getAllDisplays();
+  const minX = Math.min(...displays.map((d) => d.workArea.x)) - 120;
+  const maxX = Math.max(...displays.map((d) => d.workArea.x + d.workArea.width)) - 120;
+  const minY = Math.min(...displays.map((d) => d.workArea.y)) - 80;
+  const maxY = Math.max(...displays.map((d) => d.workArea.y + d.workArea.height)) - 120;
+  return {
+    x: Math.max(minX, Math.min(maxX, Math.round(x))),
+    y: Math.max(minY, Math.min(maxY, Math.round(y))),
+  };
+}
+
+function sendCommand(type, payload = {}) {
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    mainWindow.webContents.send('app:command', { type, payload });
+  }
+}
+
+function applyAlwaysOnTop(win, enabled) {
+  isAlwaysOnTop = enabled;
+  if (!win || win.isDestroyed()) return;
+  if (process.platform === 'darwin') {
+    win.setAlwaysOnTop(enabled, enabled ? 'floating' : 'normal');
+    win.setVisibleOnAllWorkspaces(enabled, { visibleOnFullScreen: true });
+  } else {
+    win.setAlwaysOnTop(enabled, enabled ? 'screen-saver' : 'normal');
+  }
+}
+
+function createMainWindow() {
+  const savedPos = loadWindowPosition();
+  const initialPos = clampToDisplays(savedPos.x, savedPos.y);
+
+  mainWindow = new BrowserWindow({
+    width: WINDOW_WIDTH,
+    height: WINDOW_HEIGHT,
+    x: initialPos.x,
+    y: initialPos.y,
+    frame: false,
+    transparent: true,
+    hasShadow: false,
+    resizable: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    backgroundColor: '#00000000',
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      backgroundThrottling: false,
+    },
+  });
+
+  applyAlwaysOnTop(mainWindow, true);
+  mainWindow.setIgnoreMouseEvents(true, { forward: true });
+
+  mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
+
+  if (process.argv.includes('--dev')) {
+    mainWindow.webContents.openDevTools({ mode: 'detach' });
+  }
+
+  mainWindow.on('moved', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const [x, y] = mainWindow.getPosition();
+    saveWindowPosition(x, y);
+  });
+
+  mainWindow.on('closed', () => {
+    mainWindow = null;
+  });
+}
+
+function buildTrayMenu() {
+  return Menu.buildFromTemplate([
+    {
+      label: 'ZGMF-X20A Strike Freedom',
+      enabled: false,
+    },
+    { type: 'separator' },
+    {
+      label: 'Toggle Tactical HUD  (Ctrl/Cmd+Shift+G)',
+      click: () => sendCommand('toggle-hud'),
+    },
+    {
+      label: 'Show / Hide Companion',
+      click: () => {
+        if (!mainWindow) return;
+        if (mainWindow.isVisible()) {
+          mainWindow.hide();
+        } else {
+          mainWindow.show();
+        }
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Mobile Suit Unit',
+      submenu: [
+        { label: 'ZGMF-X20A Strike Freedom (Kira)', click: () => sendCommand('set-unit', { unitId: 'strike_freedom' }) },
+        { label: 'ZGMF-X19A Infinite Justice (Athrun)', click: () => sendCommand('set-unit', { unitId: 'infinite_justice' }) },
+        { label: 'ORB-01 Akatsuki Shiranui (Mu)', click: () => sendCommand('set-unit', { unitId: 'akatsuki' }) },
+      ],
+    },
+    {
+      label: 'Animations',
+      submenu: [
+        { label: 'Hover Ready (Idle)', click: () => sendCommand('set-animation', { mode: 'idle' }) },
+        { label: 'High-Mobility Cruise', click: () => sendCommand('set-animation', { mode: 'patrol' }) },
+        { label: 'HiMAT Full Burst Mode', click: () => sendCommand('set-animation', { mode: 'full_burst' }) },
+        { label: 'Super DRAGOON Orbit', click: () => sendCommand('set-animation', { mode: 'dragoon_orbit' }) },
+        { label: 'MX2200 Beam Shield', click: () => sendCommand('set-animation', { mode: 'beam_shield' }) },
+        { label: 'Twin Beam Saber Slash', click: () => sendCommand('set-animation', { mode: 'beam_saber' }) },
+        { label: 'SEED Mode Overdrive', click: () => sendCommand('set-animation', { mode: 'overdrive' }) },
+        { label: 'Tactical Radar Scan', click: () => sendCommand('set-animation', { mode: 'radar_scan' }) },
+        { label: 'Evasive Barrel Roll', click: () => sendCommand('set-animation', { mode: 'barrel_roll' }) },
+        { label: 'Salute', click: () => sendCommand('set-animation', { mode: 'salute' }) },
+        { label: 'Standby / Sleep', click: () => sendCommand('set-animation', { mode: 'sleep' }) },
+      ],
+    },
+    { type: 'separator' },
+    {
+      label: 'Always on Top',
+      type: 'checkbox',
+      checked: isAlwaysOnTop,
+      click: (item) => {
+        applyAlwaysOnTop(mainWindow, item.checked);
+      },
+    },
+    {
+      label: 'Click-Through Lock (Ghost Mode)',
+      type: 'checkbox',
+      checked: isClickThroughLocked,
+      click: (item) => {
+        isClickThroughLocked = item.checked;
+        if (mainWindow && !mainWindow.isDestroyed() && isClickThroughLocked) {
+          mainWindow.setIgnoreMouseEvents(true, { forward: true });
+        }
+        sendCommand('set-ghost-lock', { locked: isClickThroughLocked });
+      },
+    },
+    {
+      label: 'Reset Position',
+      click: () => {
+        if (!mainWindow || mainWindow.isDestroyed()) return;
+        const pos = getDefaultPosition();
+        mainWindow.setPosition(pos.x, pos.y);
+        saveWindowPosition(pos.x, pos.y);
+      },
+    },
+    { type: 'separator' },
+    {
+      label: 'Quit Strike Freedom Helper',
+      click: () => app.quit(),
+    },
+  ]);
+}
+
+function createTray() {
+  const pngBuffer = createStrikeFreedomTrayPng(32);
+  let icon = nativeImage.createFromBuffer(pngBuffer);
+  if (process.platform === 'darwin') {
+    icon = icon.resize({ width: 18, height: 18 });
+  }
+  tray = new Tray(icon);
+  tray.setToolTip('ZGMF-X20A Strike Freedom Desktop Helper');
+  tray.setContextMenu(buildTrayMenu());
+  tray.on('double-click', () => {
+    if (!mainWindow) return;
+    mainWindow.show();
+    sendCommand('toggle-hud');
+  });
+}
+
+function startTelemetryLoop() {
+  const pushSample = async () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    try {
+      const data = await systemMonitor.sample();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('telemetry:update', data);
+      }
+    } catch {
+      // keep loop alive
+    }
+  };
+
+  pushSample();
+  monitorTimer = setInterval(pushSample, 1500);
+}
+
+function registerIpc() {
+  ipcMain.on('window:set-ignore-mouse', (event, ignore, options) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return;
+    if (isClickThroughLocked) {
+      win.setIgnoreMouseEvents(true, { forward: true });
+      return;
+    }
+    win.setIgnoreMouseEvents(Boolean(ignore), options || { forward: true });
+  });
+
+  ipcMain.on('window:move', (event, { x, y }) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return;
+    const clamped = clampToDisplays(x, y);
+    win.setPosition(clamped.x, clamped.y, false);
+  });
+
+  ipcMain.handle('window:get-bounds', (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender);
+    if (!win || win.isDestroyed()) return null;
+    return win.getBounds();
+  });
+
+  ipcMain.handle('screen:get-work-area', () => {
+    return screen.getPrimaryDisplay().workArea;
+  });
+
+  ipcMain.on('window:reset-position', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const pos = getDefaultPosition();
+    mainWindow.setPosition(pos.x, pos.y);
+    saveWindowPosition(pos.x, pos.y);
+  });
+
+  ipcMain.on('window:set-always-on-top', (_event, enabled) => {
+    applyAlwaysOnTop(mainWindow, Boolean(enabled));
+    if (tray) tray.setContextMenu(buildTrayMenu());
+  });
+
+  ipcMain.on('app:notify', (_event, { title, body }) => {
+    if (Notification.isSupported()) {
+      new Notification({ title: String(title || 'Strike Freedom'), body: String(body || '') }).show();
+    }
+  });
+
+  ipcMain.on('app:quit', () => {
+    app.quit();
+  });
+}
+
+// Single-instance lock for clean cross-platform behavior
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (!mainWindow.isVisible()) mainWindow.show();
+      sendCommand('toggle-hud');
+    }
+  });
+
+  app.whenReady().then(() => {
+    if (process.platform === 'darwin' && app.dock) {
+      app.dock.hide();
+    }
+    registerIpc();
+    createMainWindow();
+    createTray();
+    startTelemetryLoop();
+
+    globalShortcut.register('CommandOrControl+Shift+G', () => {
+      sendCommand('toggle-hud');
+    });
+  });
+
+  app.on('will-quit', () => {
+    if (monitorTimer) clearInterval(monitorTimer);
+    globalShortcut.unregisterAll();
+  });
+
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') {
+      app.quit();
+    }
+  });
+}

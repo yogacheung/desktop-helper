@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self';"
+    />
+    <title>ZGMF-X20A Strike Freedom Helper</title>
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Holographic Speech Bubble -->
+      <div id="speech-bubble" class="speech-bubble hidden interactive-zone">
+        <span class="speech-tag">OS</span>
+        <span id="speech-text">ZGMF-X20A Strike Freedom online.</span>
+      </div>
+
+      <!-- Strike Freedom Articulated Canvas -->
+      <div id="stage">
+        <canvas id="gundam-canvas" width="460" height="255"></canvas>
+      </div>
+
+      <!-- Compact Floating Telemetry Pill -->
+      <div id="status-pill" class="status-pill interactive-zone" title="Drag Gundam to move • Click unit code to switch • Click HUD to expand">
+        <span class="pill-dot" id="pill-status-dot"></span>
+        <button id="btn-cycle-unit" class="pill-id-btn" title="Switch Mobile Suit">X20A</button>
+        <span class="pill-sep">|</span>
+        <span class="pill-metric">CPU <strong id="pill-cpu">--%</strong></span>
+        <span class="pill-metric">RAM <strong id="pill-ram">--%</strong></span>
+        <button id="btn-quick-burst" class="pill-btn gold" title="HiMAT Full Burst">⚡</button>
+        <button id="btn-toggle-hud" class="pill-btn" title="Toggle Tactical HUD (Ctrl/Cmd+Shift+G)">HUD</button>
+      </div>
+
+      <!-- Collapsible Tactical HUD Drawer -->
+      <section id="hud-drawer" class="hud-drawer hidden interactive-zone" aria-label="Gundam Tactical HUD">
+        <header class="hud-header">
+          <div class="hud-tabs" role="tablist">
+            <button class="hud-tab active" data-tab="sys" role="tab" aria-selected="true">SYS</button>
+            <button class="hud-tab" data-tab="units" role="tab" aria-selected="false">UNITS</button>
+            <button class="hud-tab" data-tab="anim" role="tab" aria-selected="false">ANIM</button>
+            <button class="hud-tab" data-tab="focus" role="tab" aria-selected="false">FOCUS</button>
+            <button class="hud-tab" data-tab="tasks" role="tab" aria-selected="false">TASKS</button>
+          </div>
+          <div class="hud-meta">
+            <span id="hud-os-badge" class="os-badge">OS</span>
+            <button id="btn-close-hud" class="icon-btn" title="Collapse HUD">✕</button>
+          </div>
+        </header>
+
+        <!-- TAB 1: SYSTEM TELEMETRY -->
+        <div class="hud-panel active" id="panel-sys">
+          <div class="metric-row">
+            <div class="metric-head">
+              <span>CPU LOAD <small id="sys-cores"></small></span>
+              <strong id="sys-cpu-val">--%</strong>
+            </div>
+            <div class="bar-track"><div class="bar-fill cpu" id="bar-cpu"></div></div>
+          </div>
+
+          <div class="sparkline-wrap">
+            <svg id="cpu-sparkline" viewBox="0 0 360 34" preserveAspectRatio="none">
+              <polyline id="cpu-spark-line" fill="none" stroke="#22D3EE" stroke-width="1.8" points="" />
+              <polyline id="ram-spark-line" fill="none" stroke="#F59E0B" stroke-width="1.4" stroke-dasharray="3,2" points="" />
+            </svg>
+            <div class="spark-legend">
+              <span><i class="dot-cyan"></i>CPU</span>
+              <span><i class="dot-gold"></i>RAM</span>
+            </div>
+          </div>
+
+          <div class="metric-row">
+            <div class="metric-head">
+              <span>MEMORY <small id="sys-ram-detail"></small></span>
+              <strong id="sys-ram-val">--%</strong>
+            </div>
+            <div class="bar-track"><div class="bar-fill ram" id="bar-ram"></div></div>
+          </div>
+
+          <div class="metric-grid">
+            <div class="mini-card">
+              <span class="mini-label">DISK</span>
+              <strong id="sys-disk-val">--%</strong>
+              <small id="sys-disk-detail"></small>
+            </div>
+            <div class="mini-card">
+              <span class="mini-label">NETWORK</span>
+              <strong id="sys-net-down">↓ 0 KB/s</strong>
+              <small id="sys-net-up">↑ 0 KB/s</small>
+            </div>
+            <div class="mini-card">
+              <span class="mini-label" id="sys-third-label">UPTIME</span>
+              <strong id="sys-third-val">--</strong>
+              <small id="sys-third-sub">Nominal</small>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: MOBILE SUIT ROSTER -->
+        <div class="hud-panel" id="panel-units">
+          <div class="unit-grid">
+            <button class="unit-card active" data-unit="strike_freedom">
+              <img src="assets/sprites/idle.png" alt="Strike Freedom" />
+              <span class="unit-code">ZGMF-X20A</span>
+              <strong>Strike Freedom</strong>
+              <small>Kira Yamato</small>
+            </button>
+            <button class="unit-card" data-unit="infinite_justice">
+              <img src="assets/sprites/ij_idle.png" alt="Infinite Justice" />
+              <span class="unit-code rose">ZGMF-X19A</span>
+              <strong>Infinite Justice</strong>
+              <small>Athrun Zala</small>
+            </button>
+            <button class="unit-card" data-unit="akatsuki">
+              <img src="assets/sprites/akatsuki_idle.png" alt="Akatsuki" />
+              <span class="unit-code gold">ORB-01</span>
+              <strong>Akatsuki</strong>
+              <small>Mu La Flaga</small>
+            </button>
+          </div>
+        </div>
+
+        <!-- TAB 3: ANIMATIONS & BEHAVIOR -->
+        <div class="hud-panel" id="panel-anim">
+          <div class="anim-grid">
+            <button class="anim-btn active" data-mode="idle">Hover</button>
+            <button class="anim-btn" data-mode="patrol">Cruise</button>
+            <button class="anim-btn gold" data-mode="full_burst">Full Burst ⚡</button>
+            <button class="anim-btn" data-mode="dragoon_orbit">DRAGOON</button>
+            <button class="anim-btn" data-mode="beam_shield">Shield</button>
+            <button class="anim-btn" data-mode="beam_saber">Beam Saber</button>
+            <button class="anim-btn gold" data-mode="overdrive">SEED Mode</button>
+            <button class="anim-btn" data-mode="radar_scan">Radar Scan</button>
+            <button class="anim-btn" data-mode="barrel_roll">Evasive Roll</button>
+            <button class="anim-btn" data-mode="salute">Salute</button>
+            <button class="anim-btn" data-mode="sleep">Standby</button>
+          </div>
+          <div class="toggle-list">
+            <label class="toggle-item">
+              <span>Auto-react to CPU/RAM spikes</span>
+              <input type="checkbox" id="chk-auto-react" checked />
+            </label>
+            <label class="toggle-item">
+              <span>Desktop edge patrol</span>
+              <input type="checkbox" id="chk-patrol-move" />
+            </label>
+            <div class="scale-row">
+              <span>Unit Scale</span>
+              <div class="scale-btns">
+                <button class="scale-btn" data-scale="0.82">S</button>
+                <button class="scale-btn active" data-scale="1.0">M</button>
+                <button class="scale-btn" data-scale="1.15">L</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: POMODORO MISSION TIMER -->
+        <div class="hud-panel" id="panel-focus">
+          <div class="focus-display">
+            <span class="focus-phase" id="focus-phase-label">TACTICAL FOCUS MISSION</span>
+            <div class="focus-clock" id="focus-clock">25:00</div>
+          </div>
+          <div class="focus-presets">
+            <button class="preset-btn active" data-mins="25" data-label="TACTICAL FOCUS MISSION">25m Focus</button>
+            <button class="preset-btn" data-mins="15" data-label="SPRINT SORTIE">15m Sprint</button>
+            <button class="preset-btn" data-mins="5" data-label="COOLING BREAK">5m Break</button>
+          </div>
+          <div class="focus-controls">
+            <button id="btn-focus-start" class="primary-btn">Launch Mission</button>
+            <button id="btn-focus-reset" class="secondary-btn">Reset</button>
+          </div>
+        </div>
+
+        <!-- TAB 4: QUICK TACTICAL TASKS -->
+        <div class="hud-panel" id="panel-tasks">
+          <form id="task-form" class="task-form">
+            <input
+              id="task-input"
+              type="text"
+              placeholder="Add tactical objective..."
+              maxlength="80"
+              autocomplete="off"
+            />
+            <button type="submit" class="primary-btn small">Add</button>
+          </form>
+          <ul id="task-list" class="task-list"></ul>
+        </div>
+      </section>
+    </div>
+
+    <script src="gundam.js"></script>
+    <script src="app.js"></script>
+  </body>
+</html>
