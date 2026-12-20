@@ -291,6 +291,18 @@ class StrikeFreedomRenderer {
     }
   }
 
+  registerUnit(unitDef) {
+    if (!unitDef || !unitDef.id || !unitDef.sprites) return;
+    UNIT_ROSTER[unitDef.id] = unitDef;
+    for (const src of Object.values(unitDef.sprites)) {
+      if (src && !this.spriteCache[src]) {
+        const img = new Image();
+        img.src = src;
+        this.spriteCache[src] = img;
+      }
+    }
+  }
+
   resolveSpriteSrc(mode) {
     const s = this.unit.sprites;
     if (mode === 'patrol' || mode === 'barrel_roll') return s.patrol || s.idle;

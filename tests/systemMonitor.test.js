@@ -6,6 +6,10 @@ const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('../src/main/auto
 const { resolveUnitReaction } = require('../src/renderer/reactiveEngine');
 const { compareSemver, matchReleaseAsset, isTrustedDownloadUrl } = require('../src/main/updater');
 const { getCharacterCatalog } = require('../src/shared/characterCatalog');
+const { loadCustomUnits, sanitizeUnitId } = require('../src/main/customUnits');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
 
 test('SystemMonitor returns valid cross-platform CPU, RAM, and metadata', async () => {
   const monitor = new SystemMonitor();
@@ -122,4 +126,21 @@ test('isTrustedDownloadUrl enforces HTTPS and GitHub release host allowlist', ()
   assert.equal(isTrustedDownloadUrl('https://objects.githubusercontent.com/github-production-release-asset-2e65be/app.dmg'), true);
   assert.equal(isTrustedDownloadUrl('http://github.com/yogacheung/desktop-helper/releases/download/v1.3.0/app.dmg'), false);
   assert.equal(isTrustedDownloadUrl('https://evil.example.com/malware.exe'), false);
+});
+
+test('customUnits safely loads PNG sprites and ignores non-image files', () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'gundam-custom-test-'));
+  try {
+    fs.writeFileSync(path.join(tmpDir, 'Wing Zero.png'), createStrikeFreedomTrayPng(32));
+    fs.writeFileSync(path.join(tmpDir, 'notes.txt'), 'ignore me');
+
+    assert.equal(sanitizeUnitId('Wing Zero.png'), 'custom_wing_zero');
+    const loaded = loadCustomUnits(tmpDir);
+    assert.equal(loaded.length, 1);
+    assert.equal(loaded[0].id, 'custom_wing_zero');
+    assert.equal(loaded[0].name, 'Wing Zero');
+    assert.ok(loaded[0].sprites.idle.startsWith('data:image/png;base64,'));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });

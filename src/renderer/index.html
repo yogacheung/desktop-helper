@@ -103,7 +103,7 @@
 
         <!-- TAB 2: MOBILE SUIT & PILOT ROSTER -->
         <div class="hud-panel" id="panel-units">
-          <div class="unit-grid">
+          <div class="unit-grid" id="unit-grid">
             <button class="unit-card active" data-unit="strike_freedom">
               <img src="assets/sprites/idle.png" alt="Strike Freedom" />
               <span class="unit-code">ZGMF-X20A</span>
@@ -141,6 +141,10 @@
               <small>Pilot &amp; Haro</small>
             </button>
           </div>
+          <div class="custom-units-bar">
+            <button id="btn-open-custom-dir" class="secondary-btn tiny" title="Drop PNG/WebP sprites here">+ Custom Folder</button>
+            <button id="btn-reload-custom" class="secondary-btn tiny" title="Reload custom units">↻ Reload</button>
+          </div>
         </div>
 
         <!-- TAB 3: ANIMATIONS & BEHAVIOR -->
@@ -159,6 +163,10 @@
             <label class="toggle-item">
               <span>Start automatically on login</span>
               <input type="checkbox" id="chk-auto-launch" />
+            </label>
+            <label class="toggle-item">
+              <span>Synthesized sound effects (SFX)</span>
+              <input type="checkbox" id="chk-sfx" />
             </label>
             <div class="scale-row">
               <span>Unit Scale</span>
@@ -206,6 +214,7 @@
     </div>
 
     <script src="../shared/characterCatalog.js"></script>
+    <script src="sfx.js"></script>
     <script src="gundam.js"></script>
     <script src="reactiveEngine.js"></script>
     <script src="app.js"></script>

@@ -1,6 +1,6 @@
 # Gundam SEED Destiny Desktop Helper
 
-A cross-platform (**macOS, Windows, Linux**) transparent floating desktop companion featuring **Strike Freedom**, **Infinite Justice**, **Akatsuki**, **Kira Yamato**, and **Lacus Clyne & Pink Haro**, with 11 animations, per-character CPU/RAM/Idle reactions, built-in system telemetry, Pomodoro timer, tasks, Start on Login, and GitHub Release update checking.
+A cross-platform (**macOS Apple Silicon & Intel, Windows, Linux**) transparent floating desktop companion featuring official **Strike Freedom**, **Infinite Justice**, **Destiny**, **Akatsuki**, **Kira Yamato**, and **Lacus Clyne & Pink Haro** — plus a **Custom Character Drop-In Folder**, per-character CPU/RAM/Idle animations, Top 3 CPU process monitor, live Pomodoro pill timer, optional synthesized anime SFX, Start on Login, and direct in-app GitHub Release updates.
 
 ---
 
@@ -10,8 +10,8 @@ Download the latest prebuilt installer directly from **GitHub Releases**:
 
 👉 **[Download Latest Release (macOS / Windows / Linux)](https://github.com/yogacheung/desktop-helper/releases/latest)**
 
-### macOS (`.dmg`)
-1. Download **`Gundam Desktop Helper-<version>-arm64.dmg`** (Apple Silicon) or **`.dmg`** from [Latest Releases](https://github.com/yogacheung/desktop-helper/releases/latest).
+### macOS (`.dmg` — Apple Silicon & Intel)
+1. Download **`Gundam Desktop Helper-<version>-arm64.dmg`** (Apple Silicon M1–M4) or **`Gundam Desktop Helper-<version>.dmg`** (Intel x64) from [Latest Releases](https://github.com/yogacheung/desktop-helper/releases/latest).
 2. Double-click the `.dmg` file to open the installer window.
 3. Drag **Gundam Desktop Helper** into the **Applications** folder.
 4. Launch **Gundam Desktop Helper** from **Applications** or Spotlight.
@@ -42,31 +42,27 @@ Download the latest prebuilt installer directly from **GitHub Releases**:
 
 ---
 
-## Automatic Update Checker
+## Automatic In-App Update Checker & Downloader
 - The app automatically checks **GitHub Releases** on launch and matches the installer for your OS & CPU architecture.
-- Click the version badge (e.g. **`v1.1.0`** / **`Update vX.Y.Z ↓`**) in the HUD header, or choose **Check for Updates** from the System Tray, to download the newest installer directly.
+- Click the version badge (e.g. **`Update vX.Y.Z ↓`**) in the HUD header, or choose **Check for Updates / Download Update** from the System Tray, to download the matched installer directly into `~/Downloads` with live progress and open it automatically.
 
 ---
 
 ## Characters (`UNITS` tab, click unit badge on pill, or System Tray)
-- **ZGMF-X20A Strike Freedom Gundam** (*Mecha*) — 5 poses + Voiture Lumiere Wings of Light, HiMAT Full Burst, Super DRAGOON Orbit, MX2200 Beam Shields.
-- **ZGMF-X19A Infinite Justice Gundam** (*Mecha*) — Fatum-01 flight pack, MA-M1911 rifle & backpack cannons, Twin Super Lacerta Beam Sabers, MX2002 Shield.
-- **ORB-01 Akatsuki Gundam (Shiranui)** (*Mecha*) — Golden Yata-no-Kagami mirror armor, Shiranui DRAGOON turrets & golden barrier.
+- **ZGMF-X20A Strike Freedom Gundam** (*Mecha*) — Official Sunrise art + Voiture Lumiere Wings of Light, HiMAT Full Burst, real extracted Super DRAGOON Orbit, MX2200 Hex Lattice Shields.
+- **ZGMF-X19A Infinite Justice Gundam** (*Mecha*) — Official Sunrise art + Fatum-01 flight pack, MA-M1911 rifle & backpack cannons, Twin Super Lacerta Beam Sabers, MX2002 Shield.
+- **ZGMF-X42S Destiny Gundam** (*Mecha*) — Official Sunrise art + Scarlet Wings of Light, Arondight Anti-Ship Sword, Long-Range Beam Cannon & Palma Fiocina, Mirage Colloid afterimage dash.
+- **ORB-01 Akatsuki Gundam (Oowashi/Shiranui)** (*Mecha*) — Official Sunrise art + Golden Yata-no-Kagami mirror armor & Shiranui DRAGOON turrets.
 - **Kira Yamato** (*Pilot*) — SEED focus aura, telemetry recon, supportive pilot comms.
-- **Lacus Clyne & Pink Haro** (*Pilot*) — Floating musical notes (`♪`/`♫`), orbiting Pink Haros, calming harmonic aura.
-
-## Per-Character Reactive Animations (Idle, CPU & RAM)
-When **Auto-react** is enabled, each character responds with its own signature animation profile:
-- **Strike Freedom**: Moderate CPU → `DRAGOON Orbit` · High CPU → `Full Burst` · High RAM → `Beam Shield` · Overload → `SEED Mode` · Extended Idle → `Standby`
-- **Infinite Justice**: Moderate CPU → `Cruise` · High CPU → `Beam Saber` · Elevated RAM → `Evasive Roll` · High RAM → `Beam Shield` · Overload → `Full Burst`
-- **Akatsuki**: Moderate CPU → `Radar Scan` · High CPU → `DRAGOON Orbit` · High RAM → `Mirror Barrier` · Peak CPU → `Overdrive`
-- **Kira & Lacus**: Active CPU → `Radar Scan` / `Orbiting Pink Haros` · High CPU → `SEED Focus` / `Song of Courage` · Extended Idle → `Standby`
+- **Lacus Clyne & Pink Haro** (*Pilot*) — Official Sunrise art + floating musical notes (`♪`/`♫`), orbiting Pink Haros, calming harmonic aura.
+- **Custom Drop-In Characters (`+ Custom Folder`)**: Drop any transparent `.png` or `.webp` sprite into `~/.config/gundam-desktop-helper/custom-units/` (macOS/Linux) or `%APPDATA%\gundam-desktop-helper\custom-units\` (Windows) and click **Reload**!
 
 ## Desktop Helper Features
-- **Live System Telemetry (`SYS`)**: CPU %, cores, RAM % & GB, 30-sample dual sparkline, Disk %, Network `↓/↑`, and Battery % (or Uptime/Load).
-- **11 Manual Animations (`ANIM`)**: `Hover`, `Cruise`, `Full Burst ⚡`, `DRAGOON`, `Shield`, `Beam Saber`, `SEED Mode`, `Radar Scan`, `Evasive Roll`, `Salute`, `Standby`.
-- **Pomodoro Mission Timer (`FOCUS`)**: `25m Focus`, `15m Sprint`, `5m Break` with native OS notifications.
-- **Quick Tactical Tasks (`TASKS`)**: Local persistent desktop checklist.
+- **Live System Telemetry (`SYS`)**: CPU %, cores, RAM % & GB, 30-sample dual sparkline, Disk %, Network `↓/↑`, Battery % (or Uptime/Load), and **Top 3 CPU Processes**.
+- **Adaptive Low-Power Engine**: Automatically scales rendering to `60 FPS` (active), `30 FPS` (idle), `15 FPS` (standby), and pauses when hidden.
+- **Pomodoro Mission Timer (`FOCUS`)**: `25m Focus`, `15m Sprint`, `5m Break` with live countdown chip on the floating pill (`⏱ 24:18`), native OS notifications, and celebratory finish.
+- **Optional Synthesized Anime SFX**: Toggle pure Web Audio SFX (`ANIM` tab, muted by default) for beams, sabers, shields, SEED overdrive, Haro chirps, and Pomodoro completion.
+- **Quick Tactical Tasks (`TASKS`)** & **4-Corner Snap Position** in the System Tray.
 - **Selective Click-Through & Global Shortcut**: Empty transparent space passes clicks to apps behind; press **`Ctrl/Cmd + Shift + G`** or double-click the character to toggle the HUD.
 
 ---

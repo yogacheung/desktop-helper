@@ -3,6 +3,7 @@
 
   const canvas = document.getElementById('gundam-canvas');
   const gundam = new window.StrikeFreedomRenderer(canvas);
+  const sfx = typeof window.GundamSFX === 'function' ? new window.GundamSFX() : null;
 
   const speechBubble = document.getElementById('speech-bubble');
   const speechText = document.getElementById('speech-text');
@@ -12,11 +13,13 @@
 
   const STORAGE_KEY_TASKS = 'sf_tactical_tasks_v1';
   const STORAGE_KEY_PREFS = 'sf_prefs_v1';
-  const UNIT_ORDER = ['strike_freedom', 'infinite_justice', 'destiny', 'akatsuki', 'kira', 'lacus'];
+  const BUILTIN_UNITS = ['strike_freedom', 'infinite_justice', 'destiny', 'akatsuki', 'kira', 'lacus'];
+  let unitOrder = [...BUILTIN_UNITS];
 
   const state = {
     hudOpen: false,
     autoReact: true,
+    sfxEnabled: false,
     patrolMove: false,
     patrolDir: 1,
     ghostLocked: false,
@@ -37,6 +40,10 @@
   try {
     const saved = JSON.parse(localStorage.getItem(STORAGE_KEY_PREFS) || '{}');
     if (typeof saved.autoReact === 'boolean') state.autoReact = saved.autoReact;
+    if (typeof saved.sfxEnabled === 'boolean') {
+      state.sfxEnabled = saved.sfxEnabled;
+      if (sfx) sfx.setEnabled(saved.sfxEnabled);
+    }
     if (typeof saved.scale === 'number') gundam.setScale(saved.scale);
     if (typeof saved.unitId === 'string' && window.GUNDAM_ROSTER[saved.unitId]) {
       state.unitId = saved.unitId;
@@ -50,10 +57,30 @@
     try {
       localStorage.setItem(
         STORAGE_KEY_PREFS,
-        JSON.stringify({ autoReact: state.autoReact, scale: gundam.scale, unitId: state.unitId })
+        JSON.stringify({
+          autoReact: state.autoReact,
+          sfxEnabled: state.sfxEnabled,
+          scale: gundam.scale,
+          unitId: state.unitId,
+        })
       );
     } catch {
       // ignore
+    }
+  }
+
+  function playModeSfx(mode) {
+    if (!sfx || !state.sfxEnabled) return;
+    if (state.unitId === 'lacus' && (mode === 'full_burst' || mode === 'salute' || mode === 'dragoon_orbit')) {
+      sfx.play('haro');
+    } else if (mode === 'full_burst') {
+      sfx.play('beam');
+    } else if (mode === 'beam_saber') {
+      sfx.play('saber');
+    } else if (mode === 'beam_shield') {
+      sfx.play('shield');
+    } else if (mode === 'overdrive') {
+      sfx.play('overdrive');
     }
   }
 
@@ -152,6 +179,7 @@
     }
     gundam.setMode(mode);
     syncAnimButtons(mode);
+    playModeSfx(mode);
     if (announce) {
       const catalog = typeof window.getCharacterCatalog === 'function' ? window.getCharacterCatalog(state.unitId) : null;
       const matched = catalog?.animations.find((a) => a.mode === mode);
@@ -253,12 +281,66 @@
   document.getElementById('btn-toggle-hud').addEventListener('click', () => toggleHud());
   document.getElementById('btn-close-hud').addEventListener('click', () => toggleHud(false));
   document.getElementById('btn-cycle-unit').addEventListener('click', () => {
-    const idx = (UNIT_ORDER.indexOf(state.unitId) + 1) % UNIT_ORDER.length;
-    setUnit(UNIT_ORDER[idx], true);
+    const idx = (unitOrder.indexOf(state.unitId) + 1) % unitOrder.length;
+    setUnit(unitOrder[idx], true);
   });
   document.querySelectorAll('.unit-card').forEach((card) => {
     card.addEventListener('click', () => setUnit(card.dataset.unit, true));
   });
+
+  async function loadAndRenderCustomUnits(announce = false) {
+    if (!api || typeof api.getCustomUnits !== 'function') return;
+    const customList = await api.getCustomUnits();
+    const grid = document.getElementById('unit-grid');
+    if (!grid) return;
+
+    // Remove previously rendered custom cards
+    grid.querySelectorAll('.unit-card.custom-unit').forEach((el) => el.remove());
+    unitOrder = [...BUILTIN_UNITS];
+
+    for (const u of customList || []) {
+      gundam.registerUnit(u);
+      unitOrder.push(u.id);
+      const btn = document.createElement('button');
+      btn.className = `unit-card custom-unit${state.unitId === u.id ? ' active' : ''}`;
+      btn.dataset.unit = u.id;
+
+      const img = document.createElement('img');
+      img.src = u.sprites.idle;
+      img.alt = u.name;
+
+      const code = document.createElement('span');
+      code.className = 'unit-code';
+      code.textContent = u.code;
+
+      const title = document.createElement('strong');
+      title.textContent = u.name;
+
+      const sub = document.createElement('small');
+      sub.textContent = 'Custom';
+
+      btn.append(img, code, title, sub);
+      btn.addEventListener('click', () => setUnit(u.id, true));
+      grid.appendChild(btn);
+    }
+
+    if (announce) {
+      const count = (customList || []).length;
+      say(count > 0 ? `Loaded ${count} custom unit(s)!` : 'Drop PNG/WebP sprites into custom-units folder.', 3000);
+    }
+  }
+
+  document.getElementById('btn-open-custom-dir')?.addEventListener('click', () => {
+    if (api && typeof api.openCustomUnitsFolder === 'function') {
+      api.openCustomUnitsFolder();
+      say('Drop transparent PNG/WebP files here, then click Reload!', 3600);
+    }
+  });
+  document.getElementById('btn-reload-custom')?.addEventListener('click', () => {
+    loadAndRenderCustomUnits(true);
+  });
+
+  loadAndRenderCustomUnits(false);
   syncUnitUI();
   document.getElementById('btn-quick-burst').addEventListener('click', () => {
     const catalog = typeof window.getCharacterCatalog === 'function' ? window.getCharacterCatalog(state.unitId) : null;
@@ -315,6 +397,20 @@
     chkAutoLaunch.checked = Boolean(active);
     say(active ? 'Start on login enabled.' : 'Start on login disabled.', 2600);
   });
+
+  const chkSfx = document.getElementById('chk-sfx');
+  if (chkSfx) {
+    chkSfx.checked = state.sfxEnabled;
+    chkSfx.addEventListener('change', () => {
+      state.sfxEnabled = chkSfx.checked;
+      if (sfx) {
+        sfx.setEnabled(state.sfxEnabled);
+        if (state.sfxEnabled) sfx.play('haro');
+      }
+      savePrefs();
+      say(state.sfxEnabled ? 'Synthesized SFX enabled.' : 'Sound effects muted.', 2200);
+    });
+  }
 
   document.querySelectorAll('.scale-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -516,6 +612,7 @@
         focus.remainingSec = 0;
         stopFocusTimer();
         setAnimationMode('full_burst', false);
+        if (sfx && state.sfxEnabled) sfx.play('complete');
         say('Mission complete! Great work, Pilot!', 5000);
         if (api) {
           api.notify('Strike Freedom Mission Complete', `${focus.label} finished!`);

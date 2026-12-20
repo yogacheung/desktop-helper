@@ -19,6 +19,8 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
   downloadUpdate: (downloadUrl, assetName) =>
     ipcRenderer.invoke('app:download-update', { downloadUrl, assetName }),
   openExternalUrl: (url) => ipcRenderer.invoke('app:open-external', String(url || '')),
+  getCustomUnits: () => ipcRenderer.invoke('app:get-custom-units'),
+  openCustomUnitsFolder: () => ipcRenderer.invoke('app:open-custom-units-folder'),
   notifyUnitChanged: (unitId) => ipcRenderer.send('app:unit-changed', String(unitId || 'strike_freedom')),
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
   quit: () => ipcRenderer.send('app:quit'),

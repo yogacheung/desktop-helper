@@ -18,6 +18,7 @@ const { createStrikeFreedomTrayPng } = require('./trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('./autoLaunch');
 const { checkForGithubUpdate, downloadUpdateFile } = require('./updater');
 const { getCharacterCatalog } = require('../shared/characterCatalog');
+const { loadCustomUnits, ensureCustomUnitsDir } = require('./customUnits');
 
 // Linux transparency fix: ensure ARGB visuals are enabled before app ready
 if (process.platform === 'linux') {
@@ -34,6 +35,7 @@ let isAlwaysOnTop = true;
 let isClickThroughLocked = false;
 let currentUnitId = 'strike_freedom';
 let latestUpdateResult = null;
+let customUnitsCache = [];
 const systemMonitor = new SystemMonitor();
 
 function getStateFilePath() {
@@ -160,16 +162,45 @@ function snapWindowToCorner(corner) {
   saveWindowPosition(Math.round(x), Math.round(y));
 }
 
+function getActiveCatalog(unitId) {
+  const custom = customUnitsCache.find((u) => u.id === unitId);
+  if (custom) {
+    const base = getCharacterCatalog('strike_freedom');
+    return {
+      ...base,
+      id: custom.id,
+      title: custom.fullName,
+    };
+  }
+  return getCharacterCatalog(unitId);
+}
+
 function setActiveUnitFromMain(unitId) {
-  currentUnitId = getCharacterCatalog(unitId).id;
+  const cat = getActiveCatalog(unitId);
+  currentUnitId = cat.id;
   if (tray) {
-    tray.setToolTip(`Gundam Desktop Helper — ${getCharacterCatalog(currentUnitId).title}`);
+    tray.setToolTip(`Gundam Desktop Helper — ${cat.title}`);
     tray.setContextMenu(buildTrayMenu());
   }
 }
 
 function buildTrayMenu() {
-  const catalog = getCharacterCatalog(currentUnitId);
+  const catalog = getActiveCatalog(currentUnitId);
+  const customMenuItems =
+    customUnitsCache.length > 0
+      ? [
+          { type: 'separator' },
+          ...customUnitsCache.map((u) => ({
+            label: `${u.name} (Custom)`,
+            type: 'radio',
+            checked: currentUnitId === u.id,
+            click: () => {
+              setActiveUnitFromMain(u.id);
+              sendCommand('set-unit', { unitId: u.id });
+            },
+          })),
+        ]
+      : [];
   return Menu.buildFromTemplate([
     {
       label: catalog.title,
@@ -248,6 +279,15 @@ function buildTrayMenu() {
           click: () => {
             setActiveUnitFromMain('lacus');
             sendCommand('set-unit', { unitId: 'lacus' });
+          },
+        },
+        ...customMenuItems,
+        { type: 'separator' },
+        {
+          label: 'Open Custom Units Folder...',
+          click: () => {
+            const dir = ensureCustomUnitsDir();
+            shell.openPath(dir);
           },
         },
       ],
@@ -460,6 +500,18 @@ function registerIpc() {
       return shell.openExternal(url);
     }
     return false;
+  });
+
+  ipcMain.handle('app:get-custom-units', () => {
+    customUnitsCache = loadCustomUnits();
+    if (tray) tray.setContextMenu(buildTrayMenu());
+    return customUnitsCache;
+  });
+
+  ipcMain.handle('app:open-custom-units-folder', async () => {
+    const dir = ensureCustomUnitsDir();
+    await shell.openPath(dir);
+    return dir;
   });
 
   ipcMain.on('app:unit-changed', (_event, unitId) => {

@@ -1,6 +1,6 @@
 {
   "name": "strike-freedom-desktop-helper",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Cross-platform ZGMF-X20A Strike Freedom Gundam desktop companion with multi-state animations, live CPU/RAM/Disk/Net monitoring, Pomodoro mission timer, and tactical notes.",
   "main": "src/main/main.js",
   "scripts": {
@@ -47,8 +47,20 @@
       "icon": "build/icon.png",
       "category": "public.app-category.utilities",
       "target": [
-        "dmg",
-        "zip"
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
       ]
     },
     "dmg": {
