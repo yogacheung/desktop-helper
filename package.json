@@ -21,7 +21,8 @@
     "electron",
     "cross-platform"
   ],
-  "author": "yogacheung",
+  "homepage": "https://github.com/yogacheung/desktop-helper",
+  "author": "yogacheung <yogacheung@users.noreply.github.com>",
   "license": "MIT",
   "dependencies": {
     "systeminformation": "^5.23.5"
