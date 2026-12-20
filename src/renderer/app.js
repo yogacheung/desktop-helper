@@ -389,6 +389,16 @@
       document.getElementById('sys-third-sub').textContent = `Load ${data.loadAvg1m}`;
     }
 
+    const topProcsEl = document.getElementById('sys-top-procs');
+    if (topProcsEl) {
+      if (Array.isArray(data.topProcesses) && data.topProcesses.length > 0) {
+        const list = data.topProcesses.map((p) => `${p.name} ${p.cpu}%`).join(' · ');
+        topProcsEl.textContent = `TOP CPU: ${list}`;
+      } else {
+        topProcsEl.textContent = 'TOP CPU: System idle';
+      }
+    }
+
     // Status dot color
     pillDot.classList.remove('warn', 'alert');
     if (cpu >= 85 || ram >= 90) {
@@ -460,9 +470,20 @@
   function renderFocusClock() {
     const m = String(Math.floor(focus.remainingSec / 60)).padStart(2, '0');
     const s = String(focus.remainingSec % 60).padStart(2, '0');
-    focusClockEl.textContent = `${m}:${s}`;
+    const timeStr = `${m}:${s}`;
+    focusClockEl.textContent = timeStr;
     focusPhaseEl.textContent = focus.label;
     btnFocusStart.textContent = focus.running ? 'Pause Mission' : 'Launch Mission';
+
+    const pillTimerEl = document.getElementById('pill-focus-timer');
+    if (pillTimerEl) {
+      if (focus.running) {
+        pillTimerEl.textContent = `⏱ ${timeStr}`;
+        pillTimerEl.classList.remove('hidden');
+      } else {
+        pillTimerEl.classList.add('hidden');
+      }
+    }
   }
 
   function stopFocusTimer() {
@@ -753,15 +774,28 @@
     setInterval(pushMock, 1500);
   }
 
-  // --- Main 60 FPS Animation Loop ---
-  let lastTs = performance.now();
+  // --- Adaptive Low-Power Animation Loop (60 FPS active / 30 FPS idle / 15 FPS sleep) ---
+  let lastFrameTs = performance.now();
+  let lastRenderTs = performance.now();
   function frame(ts) {
-    const dt = (ts - lastTs) / 1000;
-    lastTs = ts;
+    requestAnimationFrame(frame);
+    if (document.hidden) return;
+
+    const targetFps =
+      dragging || (gundam.mode !== 'idle' && gundam.mode !== 'sleep')
+        ? 60
+        : gundam.mode === 'sleep'
+          ? 15
+          : 30;
+    const minInterval = 1000 / targetFps;
+    if (ts - lastRenderTs < minInterval - 1) return;
+
+    const dt = (ts - lastFrameTs) / 1000;
+    lastFrameTs = ts;
+    lastRenderTs = ts;
     gundam.update(dt);
     gundam.render();
     stepDesktopPatrol(dt);
-    requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
 

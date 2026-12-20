@@ -35,9 +35,11 @@ class SystemMonitor {
       batteryCharging: false,
       hasBattery: false,
       cpuTemp: null,
+      topProcesses: [],
     };
     this.tickCount = 0;
     this.pollingSlow = false;
+    this.pollingMedium = false;
   }
 
   getPlatformLabel() {
@@ -58,28 +60,14 @@ class SystemMonitor {
     return Math.max(0, Math.min(100, Math.round(usage * 10) / 10));
   }
 
-  async refreshSlowMetrics() {
-    if (!si || this.pollingSlow) return;
-    this.pollingSlow = true;
+  async refreshMediumMetrics() {
+    if (!si || this.pollingMedium) return;
+    this.pollingMedium = true;
     try {
-      const [fsData, netData, batteryData] = await Promise.allSettled([
-        si.fsSize(),
+      const [netData, procData] = await Promise.allSettled([
         si.networkStats(),
-        si.battery(),
+        si.processes(),
       ]);
-
-      if (fsData.status === 'fulfilled' && Array.isArray(fsData.value) && fsData.value.length > 0) {
-        // Pick primary root mount ('/' on macOS/Linux, 'C:' on Windows, or largest valid volume)
-        const primary =
-          fsData.value.find((d) => d.mount === '/' || /^C:/i.test(d.mount)) ||
-          fsData.value.find((d) => d.size > 0) ||
-          fsData.value[0];
-        if (primary && primary.size > 0) {
-          this.slowCache.diskPercent = Math.round((primary.use || 0) * 10) / 10;
-          this.slowCache.diskUsedGb = Math.round((primary.used / 1024 ** 3) * 10) / 10;
-          this.slowCache.diskTotalGb = Math.round((primary.size / 1024 ** 3) * 10) / 10;
-        }
-      }
 
       if (netData.status === 'fulfilled' && Array.isArray(netData.value) && netData.value.length > 0) {
         let rx = 0;
@@ -90,6 +78,45 @@ class SystemMonitor {
         }
         this.slowCache.netRxSec = Math.round(rx);
         this.slowCache.netTxSec = Math.round(tx);
+      }
+
+      if (procData.status === 'fulfilled' && procData.value && Array.isArray(procData.value.list)) {
+        const sorted = procData.value.list
+          .filter((p) => p && p.name && typeof p.cpu === 'number' && p.cpu > 0.2)
+          .sort((a, b) => b.cpu - a.cpu)
+          .slice(0, 3)
+          .map((p) => ({
+            name: String(p.name).replace(/\.exe$/i, '').slice(0, 16),
+            cpu: Math.round(p.cpu * 10) / 10,
+          }));
+        this.slowCache.topProcesses = sorted;
+      }
+    } catch {
+      // keep last known values
+    } finally {
+      this.pollingMedium = false;
+    }
+  }
+
+  async refreshSlowMetrics() {
+    if (!si || this.pollingSlow) return;
+    this.pollingSlow = true;
+    try {
+      const [fsData, batteryData] = await Promise.allSettled([
+        si.fsSize(),
+        si.battery(),
+      ]);
+
+      if (fsData.status === 'fulfilled' && Array.isArray(fsData.value) && fsData.value.length > 0) {
+        const primary =
+          fsData.value.find((d) => d.mount === '/' || /^C:/i.test(d.mount)) ||
+          fsData.value.find((d) => d.size > 0) ||
+          fsData.value[0];
+        if (primary && primary.size > 0) {
+          this.slowCache.diskPercent = Math.round((primary.use || 0) * 10) / 10;
+          this.slowCache.diskUsedGb = Math.round((primary.used / 1024 ** 3) * 10) / 10;
+          this.slowCache.diskTotalGb = Math.round((primary.size / 1024 ** 3) * 10) / 10;
+        }
       }
 
       if (batteryData.status === 'fulfilled' && batteryData.value) {
@@ -128,8 +155,11 @@ class SystemMonitor {
       }
     }
 
-    // Refresh disk, network, and battery every 2nd tick (and on first tick)
+    // Refresh network & top processes every 2nd tick (~3s); disk & battery every 10th tick (~15s)
     if (this.tickCount === 1 || this.tickCount % 2 === 0) {
+      await this.refreshMediumMetrics();
+    }
+    if (this.tickCount === 1 || this.tickCount % 10 === 0) {
       await this.refreshSlowMetrics();
     }
 
@@ -154,6 +184,7 @@ class SystemMonitor {
       hasBattery: this.slowCache.hasBattery,
       batteryPercent: this.slowCache.batteryPercent,
       batteryCharging: this.slowCache.batteryCharging,
+      topProcesses: this.slowCache.topProcesses,
       loadAvg1m: Math.round((os.loadavg()[0] || 0) * 100) / 100,
     };
   }

@@ -1,5 +1,4 @@
 const https = require('node:https');
-const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -8,6 +7,16 @@ const GITHUB_REPO = 'desktop-helper';
 const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const TAGS_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/tags?per_page=10`;
 const RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
+
+function isTrustedDownloadUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    if (u.protocol !== 'https:') return false;
+    return u.hostname === 'github.com' || u.hostname.endsWith('.githubusercontent.com');
+  } catch {
+    return false;
+  }
+}
 
 function parseSemver(version) {
   const clean = String(version || '0.0.0').trim().replace(/^v/i, '').split('-')[0];
@@ -174,8 +183,11 @@ function downloadUpdateFile(url, destPath, onProgress = () => {}, maxRedirects =
       reject(new Error('Too many redirects while downloading update'));
       return;
     }
-    const client = url.startsWith('http://') ? http : https;
-    const req = client.get(
+    if (!isTrustedDownloadUrl(url)) {
+      reject(new Error('Blocked untrusted or non-HTTPS download redirect URL'));
+      return;
+    }
+    const req = https.get(
       url,
       {
         headers: { 'User-Agent': 'Gundam-Desktop-Helper-Updater' },
@@ -184,7 +196,8 @@ function downloadUpdateFile(url, destPath, onProgress = () => {}, maxRedirects =
       (res) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
-          downloadUpdateFile(res.headers.location, destPath, onProgress, maxRedirects - 1).then(resolve, reject);
+          const nextUrl = new URL(res.headers.location, url).toString();
+          downloadUpdateFile(nextUrl, destPath, onProgress, maxRedirects - 1).then(resolve, reject);
           return;
         }
         if (res.statusCode !== 200) {
@@ -246,6 +259,7 @@ module.exports = {
   parseSemver,
   compareSemver,
   matchReleaseAsset,
+  isTrustedDownloadUrl,
   checkForGithubUpdate,
   downloadUpdateFile,
   RELEASES_PAGE_URL,

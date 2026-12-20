@@ -33,6 +33,7 @@ let monitorTimer = null;
 let isAlwaysOnTop = true;
 let isClickThroughLocked = false;
 let currentUnitId = 'strike_freedom';
+let latestUpdateResult = null;
 const systemMonitor = new SystemMonitor();
 
 function getStateFilePath() {
@@ -117,6 +118,7 @@ function createMainWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
+      sandbox: true,
       backgroundThrottling: false,
     },
   });
@@ -139,6 +141,23 @@ function createMainWindow() {
   mainWindow.on('closed', () => {
     mainWindow = null;
   });
+}
+
+function snapWindowToCorner(corner) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const wa = screen.getPrimaryDisplay().workArea;
+  let x = wa.x + wa.width - WINDOW_WIDTH - 20;
+  let y = wa.y + wa.height - WINDOW_HEIGHT - 12;
+  if (corner === 'bottom-left') {
+    x = wa.x + 20;
+  } else if (corner === 'top-right') {
+    y = wa.y + 12;
+  } else if (corner === 'top-left') {
+    x = wa.x + 20;
+    y = wa.y + 12;
+  }
+  mainWindow.setPosition(Math.round(x), Math.round(y));
+  saveWindowPosition(Math.round(x), Math.round(y));
 }
 
 function setActiveUnitFromMain(unitId) {
@@ -272,16 +291,19 @@ function buildTrayMenu() {
       },
     },
     {
-      label: 'Reset Position',
-      click: () => {
-        if (!mainWindow || mainWindow.isDestroyed()) return;
-        const pos = getDefaultPosition();
-        mainWindow.setPosition(pos.x, pos.y);
-        saveWindowPosition(pos.x, pos.y);
-      },
+      label: 'Snap Position',
+      submenu: [
+        { label: 'Bottom-Right (Default)', click: () => snapWindowToCorner('bottom-right') },
+        { label: 'Bottom-Left', click: () => snapWindowToCorner('bottom-left') },
+        { label: 'Top-Right', click: () => snapWindowToCorner('top-right') },
+        { label: 'Top-Left', click: () => snapWindowToCorner('top-left') },
+      ],
     },
     {
-      label: `Check for Updates (v${app.getVersion()})`,
+      label:
+        latestUpdateResult && latestUpdateResult.ok && latestUpdateResult.hasUpdate
+          ? `Download Update (v${app.getVersion()} → v${latestUpdateResult.latestVersion})`
+          : `Check for Updates (v${app.getVersion()})`,
       click: async () => {
         const result = await runUpdateCheck(false);
         if (!result.ok) {
@@ -358,7 +380,7 @@ function createTray() {
 
 function startTelemetryLoop() {
   const pushSample = async () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
     try {
       const data = await systemMonitor.sample();
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -488,6 +510,8 @@ async function performDirectDownload(downloadUrl, assetName) {
 
 async function runUpdateCheck(notifyWhenUpToDate = false) {
   const result = await checkForGithubUpdate(app.getVersion(), process.platform, process.arch);
+  latestUpdateResult = result;
+  if (tray) tray.setContextMenu(buildTrayMenu());
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('app:update-status', result);
   }

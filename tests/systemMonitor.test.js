@@ -4,7 +4,7 @@ const { SystemMonitor } = require('../src/main/systemMonitor');
 const { createStrikeFreedomTrayPng } = require('../src/main/trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('../src/main/autoLaunch');
 const { resolveUnitReaction } = require('../src/renderer/reactiveEngine');
-const { compareSemver, matchReleaseAsset } = require('../src/main/updater');
+const { compareSemver, matchReleaseAsset, isTrustedDownloadUrl } = require('../src/main/updater');
 const { getCharacterCatalog } = require('../src/shared/characterCatalog');
 
 test('SystemMonitor returns valid cross-platform CPU, RAM, and metadata', async () => {
@@ -115,4 +115,11 @@ test('Destiny Gundam has official catalog animations and reactive profile', () =
   assert.ok(destiny.animations.some((a) => a.trayLabel.includes('Arondight')));
   assert.equal(resolveUnitReaction('destiny', { cpuPercent: 78, memPercent: 45 }, 0).mode, 'beam_saber');
   assert.equal(resolveUnitReaction('destiny', { cpuPercent: 20, memPercent: 76 }, 0).mode, 'barrel_roll');
+});
+
+test('isTrustedDownloadUrl enforces HTTPS and GitHub release host allowlist', () => {
+  assert.equal(isTrustedDownloadUrl('https://github.com/yogacheung/desktop-helper/releases/download/v1.3.0/app.dmg'), true);
+  assert.equal(isTrustedDownloadUrl('https://objects.githubusercontent.com/github-production-release-asset-2e65be/app.dmg'), true);
+  assert.equal(isTrustedDownloadUrl('http://github.com/yogacheung/desktop-helper/releases/download/v1.3.0/app.dmg'), false);
+  assert.equal(isTrustedDownloadUrl('https://evil.example.com/malware.exe'), false);
 });
