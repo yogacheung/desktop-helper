@@ -1,6 +1,6 @@
 {
   "name": "orca-agent",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Orca Agent — Cross-platform desktop companion with local AI sub-agent & task monitoring, AI Yield Eco mode, anime-referenced Gundam & pilot animations, live CPU/RAM/Disk/Net telemetry, and Pomodoro focus timer.",
   "main": "src/main/main.js",
   "scripts": {

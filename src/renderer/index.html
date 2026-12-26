@@ -30,7 +30,7 @@
         <span class="pill-sep">|</span>
         <span class="pill-metric">CPU <strong id="pill-cpu">--%</strong></span>
         <span class="pill-metric">RAM <strong id="pill-ram">--%</strong></span>
-        <button id="btn-pill-orca" class="pill-orca-btn hidden" title="Local Orca Sub-Agents (Click to monitor)">AI <strong id="pill-orca-count">0</strong></button>
+        <button id="btn-pill-orca" class="pill-orca-btn hidden" title="Running AI Sessions (Click to monitor)">AI <strong id="pill-orca-count">0</strong></button>
         <span id="pill-eco-badge" class="pill-eco hidden" title="AI Yield / Eco Mode active — saving CPU & RAM for local models">ECO</span>
         <span id="pill-focus-timer" class="pill-timer hidden" title="Active Focus Mission">⏱ 25:00</span>
         <button id="btn-quick-burst" class="pill-btn gold" title="HiMAT Full Burst">⚡</button>
@@ -42,7 +42,7 @@
         <header class="hud-header">
           <div class="hud-tabs" role="tablist">
             <button class="hud-tab active" data-tab="sys" role="tab" aria-selected="true">SYS</button>
-            <button class="hud-tab" data-tab="orca" role="tab" aria-selected="false">ORCA</button>
+            <button class="hud-tab" data-tab="orca" role="tab" aria-selected="false" title="All Running AI Sessions &amp; Orca Sub-Agents">AI</button>
             <button class="hud-tab" data-tab="tasks" role="tab" aria-selected="false">TASKS</button>
             <button class="hud-tab" data-tab="units" role="tab" aria-selected="false">UNITS</button>
             <button class="hud-tab" data-tab="anim" role="tab" aria-selected="false">ANIM</button>
@@ -81,7 +81,7 @@
           </div>
 
           <div id="orca-agent-list" class="orca-agent-list">
-            <div class="empty-hint">Scanning local Orca sub-agents &amp; models...</div>
+            <div class="empty-hint">Scanning all running AI sessions &amp; local models...</div>
           </div>
         </div>
 
@@ -183,7 +183,7 @@
         <div class="hud-panel" id="panel-units">
           <div class="unit-grid" id="unit-grid">
             <button class="unit-card active" data-unit="strike_freedom">
-              <img src="assets/sprites/idle.png" alt="Strike Freedom" />
+              <img src="assets/sprites/beam_shield.png" alt="Strike Freedom" />
               <span class="unit-code">ZGMF-X20A</span>
               <strong>Strike Freedom</strong>
               <small>Mecha</small>

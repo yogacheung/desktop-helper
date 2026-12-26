@@ -272,7 +272,7 @@ function buildTrayMenu() {
       click: () => sendCommand('toggle-hud'),
     },
     {
-      label: 'Open Orca Agent Monitor',
+      label: 'Open AI Sessions Monitor',
       click: () => {
         if (mainWindow && !mainWindow.isVisible()) mainWindow.show();
         sendCommand('open-tab', { tab: 'orca' });
@@ -615,14 +615,15 @@ async function pushTelemetrySample() {
 
     const helperStats = getHelperSelfStats();
 
-    // Update tray label — clean normal CPU/RAM label when no AI agent is running or connected
+    // Update tray label — reflects ALL running AI sessions or clean normal CPU/RAM mode
+    const runningCount = orcaData.summary.runningSessionsCount || orcaData.summary.workingCount || 0;
     const nextSummary =
       orcaData.summary.workingCount > 0
-        ? `Orca: ${orcaData.summary.workingCount} working · ${orcaData.summary.aiRamGb} GB`
-        : orcaData.summary.loadedModelsCount > 0
-          ? `Orca: ${orcaData.summary.loadedModelsCount} model loaded · ${orcaData.summary.aiRamGb} GB`
+        ? `AI Sessions: ${orcaData.summary.workingCount} working (${runningCount} running) · ${orcaData.summary.aiRamGb} GB`
+        : runningCount > 0
+          ? `AI Sessions: ${runningCount} running · ${orcaData.summary.aiRamGb} GB`
           : orcaData.connected && orcaData.workspaceName
-            ? `Orca (${orcaData.workspaceName}): Standby`
+            ? `AI (${orcaData.workspaceName}): Standby`
             : 'Mode: Normal CPU / RAM Monitor';
     if (nextSummary !== lastOrcaSummaryLabel) {
       lastOrcaSummaryLabel = nextSummary;

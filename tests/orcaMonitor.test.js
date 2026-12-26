@@ -220,6 +220,54 @@ test('parsePsOutput and classifyLocalAiProcess detect local Orca sub-agents, mod
   assert.equal(classified[3].kind, 'mcp');
 });
 
+test('classifyLocalAiProcess detects all running AI sessions (Antigravity, Claude, Codex, Gemini, Aider, MCP, AI Gen) while ignoring UI noise', async () => {
+  const mixedPs = [
+    '  301   4.5  247968 /Users/dev/.gemini/bin/agy --hub --hub-port=51247 --add-dir=/work/desktop-helper',
+    '  302  14.2  184320 /usr/local/bin/claude --model claude-sonnet-4-5',
+    '  303   8.0  153600 /opt/homebrew/bin/codex -m o3-mini',
+    '  304   1.5  122880 /opt/homebrew/bin/gemini --model gemini-2.5-pro',
+    '  305   6.2  210000 python3 -m aider --model qwen3.6',
+    '  306   0.6   48000 node /usr/local/lib/node_modules/@modelcontextprotocol/server-github/dist/index.js',
+    '  307  82.0 8388608 ./comic2vid/bin/python cli.py generate proj --video-backend wan_i2v --steps 20',
+    '  308   0.0   14864 /System/Library/PrivateFrameworks/TextInputUIMacHelper.framework/Versions/A/XPCServices/CursorUIViewService.xpc/Contents/MacOS/CursorUIViewService',
+    '  309   0.5  409248 /Applications/Antigravity IDE.app/Contents/Frameworks/Antigravity IDE Helper (Renderer).app/Contents/MacOS/Antigravity IDE Helper (Renderer) --type=renderer',
+    '  310   0.0     896 /Applications/Antigravity IDE.app/Contents/Frameworks/Electron Framework.framework/Helpers/chrome_crashpad_handler',
+  ].join('\n');
+
+  const procs = parsePsOutput(mixedPs);
+  const monitor = new OrcaMonitor({
+    workspacePath: null,
+    sampleProcesses: async () => procs,
+    fetchJson: async () => null,
+  });
+  monitor.workspacePath = null;
+
+  const snap = await monitor.sample({ processes: procs, deep: false });
+  assert.equal(snap.connected, true);
+  assert.equal(snap.summary.runningSessionsCount, 7);
+  assert.equal(snap.summary.workingCount, 5); // agy(4.5), claude(14.2), codex(8.0), aider(6.2), wan_i2v(82.0)
+
+  const agy = snap.agents.find((a) => a.source === 'antigravity');
+  assert.equal(agy.currentTaskId, 'desktop-helper');
+  assert.equal(agy.status, 'working');
+
+  const claude = snap.agents.find((a) => a.source === 'claude');
+  assert.equal(claude.model, 'claude-sonnet-4-5');
+
+  const codex = snap.agents.find((a) => a.source === 'codex');
+  assert.equal(codex.model, 'o3-mini');
+
+  const gemini = snap.agents.find((a) => a.source === 'gemini');
+  assert.equal(gemini.model, 'gemini-2.5-pro');
+
+  const mcp = snap.agents.find((a) => a.source === 'mcp');
+  assert.equal(mcp.name, 'MCP · github');
+
+  const aigen = snap.agents.find((a) => a.source === 'ai-gen');
+  assert.equal(aigen.model, 'wan_i2v');
+  assert.equal(aigen.status, 'working');
+});
+
 test('OrcaMonitor.sample correlates Ollama /api/ps, processes, traces, and tasks into unified snapshot', async () => {
   const ws = createMockOrcaWorkspace();
   try {

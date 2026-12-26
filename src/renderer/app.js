@@ -589,11 +589,13 @@
     if (!orca) return;
     const sum = orca.summary || {};
 
-    // Floating Pill AI chip — hidden in normal CPU/RAM mode when no AI agent/model is active
+    // Floating Pill AI chip — shows ALL running AI sessions (Antigravity, Claude, Codex, Ollama, Orca, etc.)
+    // Hidden in normal CPU/RAM mode when zero AI sessions/models/escalations are active
     const pillBtn = document.getElementById('btn-pill-orca');
     const pillCount = document.getElementById('pill-orca-count');
+    const runningSessions = sum.runningSessionsCount || 0;
     const hasPillActivity = Boolean(
-      (sum.workingCount || 0) > 0 || (sum.loadedModelsCount || 0) > 0 || (sum.escalatedCount || 0) > 0
+      (sum.workingCount || 0) > 0 || runningSessions > 0 || (sum.loadedModelsCount || 0) > 0 || (sum.escalatedCount || 0) > 0
     );
     if (pillBtn && pillCount) {
       pillBtn.classList.remove('working', 'loaded', 'escalated');
@@ -601,15 +603,16 @@
       if (sum.escalatedCount > 0) {
         pillBtn.classList.add('escalated');
         pillCount.textContent = `!${sum.escalatedCount}`;
-        pillBtn.title = `Orca: ${sum.escalatedCount} escalated task(s) • ${sum.workingCount || 0} working`;
+        pillBtn.title = `AI Monitor: ${sum.escalatedCount} escalated task(s) • ${runningSessions} session(s) running`;
       } else if (sum.workingCount > 0) {
         pillBtn.classList.add('working');
-        pillCount.textContent = sum.aiRamGb >= 1 ? `${sum.workingCount}·${sum.aiRamGb.toFixed(0)}G` : String(sum.workingCount);
-        pillBtn.title = `Orca: ${sum.workingCount} sub-agent(s) working • ${sum.aiCpuPercent}% CPU • ${sum.aiRamGb} GB RAM`;
-      } else if (sum.loadedModelsCount > 0) {
+        pillCount.textContent =
+          sum.aiRamGb >= 1 ? `${sum.workingCount}/${runningSessions}·${sum.aiRamGb.toFixed(0)}G` : `${sum.workingCount}/${runningSessions}`;
+        pillBtn.title = `AI Monitor: ${sum.workingCount} working / ${runningSessions} running • ${sum.aiCpuPercent}% CPU • ${sum.aiRamGb} GB RAM`;
+      } else if (runningSessions > 0) {
         pillBtn.classList.add('loaded');
-        pillCount.textContent = `${sum.loadedModelsCount}M`;
-        pillBtn.title = `Orca: ${sum.loadedModelsCount} local model(s) loaded (${sum.aiRamGb} GB)`;
+        pillCount.textContent = sum.aiRamGb >= 1 ? `${runningSessions}·${sum.aiRamGb.toFixed(0)}G` : String(runningSessions);
+        pillBtn.title = `AI Monitor: ${runningSessions} running AI session(s) • ${sum.aiCpuPercent}% CPU • ${sum.aiRamGb} GB RAM`;
       } else {
         pillCount.textContent = '0';
       }
@@ -628,10 +631,10 @@
       badge.className = 'orca-badge';
       if (sum.workingCount > 0) {
         badge.classList.add('working');
-        badge.textContent = `${sum.workingCount} WORKING`;
-      } else if (sum.loadedModelsCount > 0) {
+        badge.textContent = `${sum.workingCount} WORKING · ${runningSessions} AI`;
+      } else if (runningSessions > 0) {
         badge.classList.add('loaded');
-        badge.textContent = `${sum.loadedModelsCount} LOADED`;
+        badge.textContent = `${runningSessions} RUNNING`;
       } else if (orca.connected) {
         badge.textContent = 'STANDBY';
       } else {
@@ -665,7 +668,7 @@
     // Avoid redundant DOM churn if agent snapshot hasn't changed
     const agents = Array.isArray(orca.agents) ? orca.agents : [];
     const sig = JSON.stringify(
-      agents.map((a) => [a.id, a.status, a.model, a.cpuPercent, a.ramMb, a.currentTaskId, a.activeTools])
+      agents.map((a) => [a.id, a.source, a.status, a.model, a.cpuPercent, a.ramMb, a.currentTaskId, a.activeTools])
     );
     if (sig === state.lastOrcaSignature) return;
     state.lastOrcaSignature = sig;
@@ -702,10 +705,28 @@
       name.textContent = ag.name;
 
       nameWrap.append(dot, name);
+      if (ag.source && ag.source !== 'local') {
+        const srcLabels = {
+          antigravity: 'AGY',
+          orca: 'ORCA',
+          claude: 'CLAUDE',
+          codex: 'CODEX',
+          gemini: 'GEMINI',
+          ollama: 'OLLAMA',
+          mlx: 'MLX',
+          'ai-gen': 'AI-GEN',
+          mcp: 'MCP',
+        };
+        const srcPill = document.createElement('span');
+        srcPill.className = 'agent-source-pill';
+        srcPill.textContent = srcLabels[ag.source] || ag.source.toUpperCase().slice(0, 6);
+        nameWrap.appendChild(srcPill);
+      }
       if (ag.currentTaskId) {
         const taskPill = document.createElement('span');
         taskPill.className = 'agent-task-pill';
         taskPill.textContent = ag.currentTaskId;
+        taskPill.title = ag.currentTaskId;
         nameWrap.appendChild(taskPill);
       }
 

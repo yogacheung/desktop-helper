@@ -588,24 +588,61 @@ function sampleProcessesNative() {
 /**
  * Classify a process line into an Orca sub-agent, local LLM runtime, or worktree tool execution.
  */
+/**
+ * Helper to extract CLI flag values like `--model foo` or `--model=foo` or `-m foo`.
+ */
+function extractCliFlag(args, flagNames) {
+  for (const flag of flagNames) {
+    const escaped = escapeRegExp(flag);
+    const re = new RegExp(`(?:^|\\s)${escaped}(?:=|\\s+)([^\\s'"]+|'[^']+'|"[^"]+")`);
+    const m = args.match(re);
+    if (m && m[1]) {
+      return m[1].replace(/^['"]|['"]$/g, '').trim();
+    }
+  }
+  return null;
+}
+
+/**
+ * Classify a process line into ANY running AI session:
+ * - Orca-Agent sub-agents (`orca-coder`, `orca-verifier`, trainer, MCP, worktree tools)
+ * - Coding agent CLIs & hubs (`Antigravity agy`, `Claude Code`, `Codex`, `Gemini CLI`, `Aider`, `Goose`, `OpenCode`, `Cursor Agent`, `Cline/Roo`, `LangGraph/CrewAI/OpenHands`)
+ * - MCP tool servers (`mcp-server-*`, `@modelcontextprotocol`, `fastmcp`)
+ * - Local LLM & generative AI runtimes (`Ollama`, `MLX-LM`, `LM Studio`, `llama-server`, `vLLM`, `SGLang`, `ComfyUI`, `Wan/Flux/Diffusers`, `Whisper`, `LiteLLM`)
+ */
 function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
   if (!proc || !proc.args) return null;
   const args = String(proc.args);
   const lower = args.toLowerCase();
   const commLower = String(proc.comm || '').toLowerCase();
+  const firstBin = path.basename(args.trim().split(/\s+/)[0] || '').toLowerCase();
 
-  // Skip Orca Agent Desktop's own Electron / Node processes and grep/ps helpers
+  // Strict false-positive exclusions: Orca Agent Desktop itself, macOS system helpers, crashpad, Electron UI shells
   if (
     proc.pid === process.pid ||
-    lower.includes('desktop-helper') ||
-    lower.includes('strike-freedom') ||
+    lower.includes('gundam desktop helper.app') ||
     lower.includes('orca agent.app') ||
     lower.includes('orca agent helper') ||
     lower.includes('orca-agent.exe') ||
+    lower.includes('cursoruiviewservice') ||
+    lower.includes('crashpad_handler') ||
+    lower.includes('--type=renderer') ||
+    lower.includes('--type=gpu-process') ||
+    lower.includes('--type=utility') ||
+    lower.includes('--type=zygote') ||
+    lower.includes('helper (plugin)') ||
+    lower.includes('helper (renderer)') ||
+    lower.includes('helper (gpu)') ||
+    lower.includes('geminiapplauncher') ||
     commLower === 'electron' ||
     commLower === 'orca agent' ||
+    commLower === 'gundam desktop helper' ||
     commLower === 'ps' ||
-    commLower === 'grep'
+    commLower === 'grep' ||
+    firstBin === 'zsh' ||
+    firstBin === 'bash' ||
+    firstBin === 'sh' ||
+    firstBin === 'fish'
   ) {
     return null;
   }
@@ -617,6 +654,7 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
     if (/\bdispatch\b/.test(lower)) {
       return {
         kind: 'agent',
+        source: 'orca',
         role: 'coder',
         id: 'orca-coder',
         name: 'orca-coder',
@@ -633,6 +671,7 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
     if (/\bverify\b/.test(lower)) {
       return {
         kind: 'agent',
+        source: 'orca',
         role: 'verifier',
         id: 'orca-verifier',
         name: 'orca-verifier',
@@ -647,13 +686,14 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
       };
     }
     if (/\btrain\b/.test(lower) || /\bdistill\b/.test(lower)) {
-      const baseMatch = args.match(/--base\s+(\S+)/);
+      const baseModel = extractCliFlag(args, ['--base', '--model']);
       return {
         kind: 'agent',
+        source: 'orca',
         role: 'specialist',
         id: 'orca-trainer',
         name: /\btrain\b/.test(lower) ? 'orca-mlx-trainer' : 'orca-distill',
-        model: baseMatch ? baseMatch[1] : config.specialistModel,
+        model: baseModel || config.specialistModel,
         route: config.specialistRoute,
         taskId: null,
         activeTools: [/\btrain\b/.test(lower) ? 'mlx_lora' : 'trace_log'],
@@ -666,14 +706,15 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
     if (/\bmcp_server\b|\bmcp_http\b|\bserve\b/.test(lower)) {
       return {
         kind: 'mcp',
+        source: 'orca',
         role: 'mcp',
         id: 'orca-toolbox',
         name: 'orca-toolbox MCP',
-        model: null,
-        route: null,
+        model: 'orca-toolbox',
+        route: 'mcp-server',
         taskId: null,
         activeTools: ['mcp_server'],
-        status: proc.cpu > 2 ? 'working' : 'loaded',
+        status: proc.cpu >= 2 ? 'working' : 'loaded',
         pid: proc.pid,
         cpu: proc.cpu,
         ramMb: proc.ramMb,
@@ -692,6 +733,7 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
     else if (/\bgit\s+diff\b/.test(lower)) toolLabel = 'diff_summary';
     return {
       kind: 'tool',
+      source: 'orca',
       role: 'coder',
       id: 'orca-coder',
       name: 'orca-coder',
@@ -706,21 +748,244 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
     };
   }
 
-  // 3. Local LLM inference runners (Ollama runner / MLX-LM / llama-server / LiteLLM)
+  // 3. Antigravity Agent Sessions (`agy --hub ...` or `agy ...`)
+  if (firstBin === 'agy' || /\/bin\/agy(?:\s|$)/.test(lower)) {
+    const dirArg = extractCliFlag(args, ['--add-dir', '--workspace', '--cwd']);
+    const wsName = dirArg ? path.basename(dirArg) : null;
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    const isHub = lower.includes('--hub');
+    return {
+      kind: 'session',
+      source: 'antigravity',
+      role: 'session',
+      id: `agy-${proc.pid}`,
+      name: 'Antigravity',
+      model: modelArg || (isHub ? 'Antigravity Agent' : 'Antigravity CLI'),
+      route: isHub ? 'agent-hub' : 'cli-session',
+      taskId: wsName,
+      activeTools: isHub ? ['agent_hub', 'workspace_tools'] : ['cli_agent'],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  // 4. Claude Code CLI (`claude` / `@anthropic-ai/claude-code`)
+  if (
+    firstBin === 'claude' ||
+    lower.includes('@anthropic-ai/claude-code') ||
+    /(?:^|\/)claude-code(?:\s|$)/.test(lower)
+  ) {
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    const tools = ['claude_code'];
+    if (lower.includes('--mcp') || lower.includes('mcp')) tools.push('mcp');
+    return {
+      kind: 'session',
+      source: 'claude',
+      role: 'session',
+      id: `claude-${proc.pid}`,
+      name: 'Claude Code',
+      model: modelArg || 'Claude',
+      route: 'claude-code',
+      taskId: null,
+      activeTools: tools,
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  // 5. OpenAI Codex CLI (`codex` / `@openai/codex`)
+  if (
+    firstBin === 'codex' ||
+    lower.includes('@openai/codex') ||
+    /(?:^|\/)codex-cli(?:\s|$)/.test(lower)
+  ) {
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    return {
+      kind: 'session',
+      source: 'codex',
+      role: 'session',
+      id: `codex-${proc.pid}`,
+      name: 'Codex CLI',
+      model: modelArg || 'Codex',
+      route: 'openai-codex',
+      taskId: null,
+      activeTools: ['codex_exec'],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  // 6. Gemini CLI & Gemini Desktop App (`gemini` / `@google/gemini-cli` / `Gemini.app`)
+  if (
+    firstBin === 'gemini' ||
+    lower.includes('@google/gemini-cli') ||
+    /(?:^|\/)gemini-cli(?:\s|$)/.test(lower)
+  ) {
+    const isDesktopApp = lower.includes('gemini.app/contents/macos/gemini');
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    return {
+      kind: 'session',
+      source: 'gemini',
+      role: 'session',
+      id: `gemini-${proc.pid}`,
+      name: isDesktopApp ? 'Gemini App' : 'Gemini CLI',
+      model: modelArg || 'Gemini',
+      route: isDesktopApp ? 'gemini-app' : 'gemini-cli',
+      taskId: null,
+      activeTools: [isDesktopApp ? 'gemini_app' : 'gemini_cli'],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  // 7. Aider / Goose / OpenCode / Cursor Agent / Cline / Roo / LangGraph / CrewAI / OpenHands
+  if (firstBin === 'aider' || /\bpython[0-9.]*\s+-m\s+aider\b/.test(lower) || /\/aider(?:\s|$)/.test(lower)) {
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    return {
+      kind: 'session',
+      source: 'aider',
+      role: 'session',
+      id: `aider-${proc.pid}`,
+      name: 'Aider',
+      model: modelArg || 'Aider LLM',
+      route: 'aider-cli',
+      taskId: null,
+      activeTools: ['git_edit', 'repo_map'],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  if (firstBin === 'goose' || /\/goose\s+(?:session|run|mcp)\b/.test(lower)) {
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    return {
+      kind: 'session',
+      source: 'goose',
+      role: 'session',
+      id: `goose-${proc.pid}`,
+      name: 'Goose Agent',
+      model: modelArg || 'Goose',
+      route: 'goose-session',
+      taskId: null,
+      activeTools: ['goose_session'],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  if (firstBin === 'opencode' || /\/opencode(?:\s|$)/.test(lower)) {
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    return {
+      kind: 'session',
+      source: 'opencode',
+      role: 'session',
+      id: `opencode-${proc.pid}`,
+      name: 'OpenCode',
+      model: modelArg || 'OpenCode',
+      route: 'opencode-cli',
+      taskId: null,
+      activeTools: ['code_agent'],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  if (firstBin === 'cursor-agent' || lower.includes('cursor-agent')) {
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    return {
+      kind: 'session',
+      source: 'cursor',
+      role: 'session',
+      id: `cursor-${proc.pid}`,
+      name: 'Cursor Agent',
+      model: modelArg || 'Cursor',
+      route: 'cursor-agent',
+      taskId: null,
+      activeTools: ['cursor_agent'],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  if (/\b(langgraph|crewai|openhands|autogen|smolagents)\b/.test(lower)) {
+    const fw = lower.match(/\b(langgraph|crewai|openhands|autogen|smolagents)\b/)[1];
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    return {
+      kind: 'session',
+      source: 'agent',
+      role: 'session',
+      id: `${fw}-${proc.pid}`,
+      name: fw,
+      model: modelArg || `${fw} workflow`,
+      route: 'python-agent',
+      taskId: null,
+      activeTools: [fw],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  // 8. Generic MCP Tool Servers spawned by any AI session
+  if (
+    lower.includes('@modelcontextprotocol/') ||
+    /\bmcp[-_]server\b/.test(lower) ||
+    /\bfastmcp\b/.test(lower)
+  ) {
+    const mcpMatch = args.match(/(?:@modelcontextprotocol\/server-|mcp[-_]server[-_]?)([A-Za-z0-9_-]{2,32})/i);
+    const serverName = mcpMatch ? mcpMatch[1] : path.basename(args.split(/\s+/)[1] || firstBin);
+    return {
+      kind: 'mcp',
+      source: 'mcp',
+      role: 'mcp',
+      id: `mcp-${proc.pid}`,
+      name: `MCP · ${serverName}`.slice(0, 26),
+      model: 'MCP Tool Server',
+      route: 'mcp-stdio',
+      taskId: null,
+      activeTools: [`mcp:${serverName}`.slice(0, 24)],
+      status: proc.cpu >= 2.0 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  // 9. Local LLM inference runners (Ollama runner / MLX-LM / LM Studio / llama-server / vLLM / SGLang)
   if (
     (commLower === 'ollama' && lower.includes('runner')) ||
     lower.includes('ollama runner') ||
     commLower === 'llama-server' ||
-    lower.includes('llama-server')
+    lower.includes('llama-server') ||
+    commLower === 'llama-cli'
   ) {
-    const modelArg = args.match(/--model\s+(\S+)/);
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
+    const isLlamaCpp = lower.includes('llama-server') || lower.includes('llama-cli');
     return {
       kind: 'runtime',
+      source: isLlamaCpp ? 'llama.cpp' : 'ollama',
       role: 'inference',
       id: `runner-${proc.pid}`,
-      name: 'Ollama MLX Runner',
-      model: modelArg ? path.basename(modelArg[1]) : null,
-      route: null,
+      name: isLlamaCpp ? 'llama.cpp Server' : 'Ollama MLX Runner',
+      model: modelArg ? path.basename(modelArg) : null,
+      route: isLlamaCpp ? 'llama-server' : 'ollama-runner',
       taskId: null,
       activeTools: ['local_inference'],
       status: proc.cpu > 3 ? 'working' : 'loaded',
@@ -730,19 +995,74 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
     };
   }
 
-  if (lower.includes('mlx_lm.server') || lower.includes('mlx_lm.lora') || lower.includes('mlx_lm')) {
-    const modelArg = args.match(/--model\s+(\S+)/);
+  if (lower.includes('mlx_lm') || lower.includes('mlx_vlm')) {
+    const modelArg = extractCliFlag(args, ['--model', '-m']);
     const isLora = lower.includes('lora');
     return {
       kind: 'runtime',
+      source: 'mlx',
       role: isLora ? 'specialist' : 'inference',
       id: isLora ? 'orca-mlx-lora' : `mlx-${proc.pid}`,
-      name: isLora ? 'MLX LoRA Trainer' : 'MLX-LM Server',
-      model: modelArg ? modelArg[1] : config.specialistModel,
-      route: config.specialistRoute,
+      name: isLora ? 'MLX LoRA Trainer' : lower.includes('mlx_vlm') ? 'MLX-VLM' : 'MLX-LM Server',
+      model: modelArg || config.specialistModel,
+      route: isLora ? config.specialistRoute : 'mlx-local',
       taskId: null,
       activeTools: [isLora ? 'mlx_lora' : 'local_inference'],
       status: proc.cpu > 3 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  if (lower.includes('vllm') || lower.includes('sglang') || firstBin === 'llmster' || lower.includes('lm-studio')) {
+    const modelArg = extractCliFlag(args, ['--model', '-m', '--model-path']);
+    const engine = lower.includes('vllm')
+      ? 'vLLM'
+      : lower.includes('sglang')
+        ? 'SGLang'
+        : 'LM Studio';
+    return {
+      kind: 'runtime',
+      source: engine.toLowerCase().replace(/\s+/g, ''),
+      role: 'inference',
+      id: `engine-${proc.pid}`,
+      name: engine,
+      model: modelArg ? path.basename(modelArg) : `${engine} local`,
+      route: 'local-server',
+      taskId: null,
+      activeTools: ['local_inference'],
+      status: proc.cpu > 3 ? 'working' : 'loaded',
+      pid: proc.pid,
+      cpu: proc.cpu,
+      ramMb: proc.ramMb,
+    };
+  }
+
+  // 10. Local Generative Media / Multimodal AI Workers (ComfyUI, Wan I2V/T2V, Diffusers, Flux, Whisper)
+  if (
+    lower.includes('comfyui') ||
+    lower.includes('wan_i2v') ||
+    lower.includes('wan_t2v') ||
+    lower.includes('--video-backend') ||
+    lower.includes('stable-diffusion') ||
+    lower.includes('faster-whisper') ||
+    /\bwhisper\b/.test(lower)
+  ) {
+    const backend = extractCliFlag(args, ['--video-backend', '--model', '-m', '--checkpoint']);
+    const isComfy = lower.includes('comfyui');
+    const isWhisper = lower.includes('whisper');
+    return {
+      kind: 'session',
+      source: 'ai-gen',
+      role: 'inference',
+      id: `aigen-${proc.pid}`,
+      name: isComfy ? 'ComfyUI' : isWhisper ? 'Whisper STT' : 'AI Media Gen',
+      model: backend || (isComfy ? 'Diffusion Pipeline' : isWhisper ? 'Whisper' : 'Generative AI'),
+      route: isComfy ? 'comfyui' : isWhisper ? 'audio-ai' : 'video/image-ai',
+      taskId: null,
+      activeTools: [isComfy ? 'comfyui' : isWhisper ? 'transcribe' : 'media_generate'],
+      status: proc.cpu >= 3.0 ? 'working' : 'loaded',
       pid: proc.pid,
       cpu: proc.cpu,
       ramMb: proc.ramMb,
@@ -755,6 +1075,7 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
   ) {
     return {
       kind: 'daemon',
+      source: 'ollama',
       role: 'daemon',
       id: 'ollama-daemon',
       name: 'Ollama Daemon',
@@ -769,16 +1090,18 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
     };
   }
 
-  if (lower.includes('litellm')) {
+  if (lower.includes('litellm') || lower.includes('open-webui')) {
+    const isWebUi = lower.includes('open-webui');
     return {
       kind: 'daemon',
+      source: isWebUi ? 'open-webui' : 'litellm',
       role: 'gateway',
-      id: 'litellm-gateway',
-      name: 'LiteLLM Gateway',
+      id: isWebUi ? 'open-webui' : 'litellm-gateway',
+      name: isWebUi ? 'Open WebUI' : 'LiteLLM Gateway',
       model: null,
       route: null,
       taskId: null,
-      activeTools: ['local_router'],
+      activeTools: [isWebUi ? 'web_ui' : 'local_router'],
       status: proc.cpu > 5 ? 'working' : 'loaded',
       pid: proc.pid,
       cpu: proc.cpu,
@@ -971,44 +1294,48 @@ class OrcaMonitor {
       if (m) matchedProcs.push(m);
     }
 
-    // 2. Build sub-agent roster starting from configured Orca roles (coder + verifier)
+    // 2. Build AI session roster: include configured Orca roles when an Orca workspace is linked
     const agentsByRole = new Map();
-    const coderContract = config.roles.coder || DEFAULT_ROLE_CONTRACTS.coder;
-    const verifierContract = config.roles.verifier || DEFAULT_ROLE_CONTRACTS.verifier;
+    if (this.workspacePath) {
+      const coderContract = config.roles.coder || DEFAULT_ROLE_CONTRACTS.coder;
+      const verifierContract = config.roles.verifier || DEFAULT_ROLE_CONTRACTS.verifier;
 
-    agentsByRole.set('coder', {
-      id: coderContract.id,
-      name: coderContract.name,
-      role: 'coder',
-      status: 'idle',
-      model: config.coderModel,
-      route: config.coderRoute,
-      access: coderContract.access,
-      cpuPercent: 0,
-      ramMb: 0,
-      vramGb: 0,
-      activeTools: [],
-      allowedTools: [...coderContract.allowedTools],
-      currentTaskId: null,
-      pids: [],
-    });
+      agentsByRole.set('coder', {
+        id: coderContract.id,
+        name: coderContract.name,
+        source: 'orca',
+        role: 'coder',
+        status: 'idle',
+        model: config.coderModel,
+        route: config.coderRoute,
+        access: coderContract.access,
+        cpuPercent: 0,
+        ramMb: 0,
+        vramGb: 0,
+        activeTools: [],
+        allowedTools: [...coderContract.allowedTools],
+        currentTaskId: null,
+        pids: [],
+      });
 
-    agentsByRole.set('verifier', {
-      id: verifierContract.id,
-      name: verifierContract.name,
-      role: 'verifier',
-      status: 'idle',
-      model: config.verifierModel,
-      route: config.verifierRoute,
-      access: verifierContract.access,
-      cpuPercent: 0,
-      ramMb: 0,
-      vramGb: 0,
-      activeTools: [],
-      allowedTools: [...verifierContract.allowedTools],
-      currentTaskId: null,
-      pids: [],
-    });
+      agentsByRole.set('verifier', {
+        id: verifierContract.id,
+        name: verifierContract.name,
+        source: 'orca',
+        role: 'verifier',
+        status: 'idle',
+        model: config.verifierModel,
+        route: config.verifierRoute,
+        access: verifierContract.access,
+        cpuPercent: 0,
+        ramMb: 0,
+        vramGb: 0,
+        activeTools: [],
+        allowedTools: [...verifierContract.allowedTools],
+        currentTaskId: null,
+        pids: [],
+      });
+    }
 
     const extraAgents = [];
     let daemonCpu = 0;
@@ -1060,17 +1387,38 @@ class OrcaMonitor {
         extraAgents.push({
           id: mp.id,
           name: mp.name,
+          source: mp.source || 'mcp',
           role: 'mcp',
           status: mp.status,
-          model: 'orca-toolbox',
-          route: `${config.mcpHost}:${config.mcpPort}`,
+          model: mp.model || 'MCP Server',
+          route: mp.route || `${config.mcpHost}:${config.mcpPort}`,
           access: 'toolbox',
           cpuPercent: mp.cpu,
           ramMb: mp.ramMb,
           vramGb: 0,
-          activeTools: mp.activeTools,
-          allowedTools: [...config.enabledTools],
+          activeTools: [...mp.activeTools],
+          allowedTools: mp.source === 'orca' ? [...config.enabledTools] : [...mp.activeTools],
           currentTaskId: null,
+          pids: [mp.pid],
+        });
+        continue;
+      }
+      if (mp.kind === 'session') {
+        extraAgents.push({
+          id: mp.id,
+          name: mp.name,
+          source: mp.source || 'session',
+          role: mp.role || 'session',
+          status: mp.status,
+          model: mp.model || 'AI Session',
+          route: mp.route || 'session',
+          access: 'session',
+          cpuPercent: mp.cpu,
+          ramMb: mp.ramMb,
+          vramGb: Math.round((mp.ramMb / 1024) * 100) / 100,
+          activeTools: [...mp.activeTools],
+          allowedTools: [...mp.activeTools],
+          currentTaskId: mp.taskId,
           pids: [mp.pid],
         });
         continue;
@@ -1097,6 +1445,7 @@ class OrcaMonitor {
         extraAgents.push({
           id: mp.id,
           name: mp.name,
+          source: mp.source || 'local',
           role: mp.role,
           status: mp.status,
           model: mp.model || config.specialistModel,
@@ -1152,13 +1501,13 @@ class OrcaMonitor {
       }
     }
 
-    // 6. Correlate workspace `ops/` tasks & `.worktrees/` with sub-agents
+    // 6. Correlate workspace `ops/` tasks & `.worktrees/` with Orca sub-agents (when Orca workspace present)
     const inProgressTasks = tasks.items.filter((t) => t.stage === 'in-progress');
     const reviewTasks = tasks.items.filter((t) => t.stage === 'reviews');
     const escalatedTasks = tasks.items.filter((t) => t.stage === 'escalations');
 
     const coderAgent = agentsByRole.get('coder');
-    if (inProgressTasks.length > 0) {
+    if (coderAgent && inProgressTasks.length > 0) {
       if (!coderAgent.currentTaskId) coderAgent.currentTaskId = inProgressTasks[0].id;
       if (coderAgent.status === 'idle') {
         coderAgent.status = inProgressTasks[0].hasWorktree ? 'working' : 'loaded';
@@ -1169,7 +1518,7 @@ class OrcaMonitor {
     }
 
     const verifierAgent = agentsByRole.get('verifier');
-    if (reviewTasks.length > 0) {
+    if (verifierAgent && reviewTasks.length > 0) {
       if (!verifierAgent.currentTaskId) verifierAgent.currentTaskId = reviewTasks[0].id;
       if (verifierAgent.status === 'idle') verifierAgent.status = 'working';
       if (verifierAgent.activeTools.length === 0) {
@@ -1180,12 +1529,12 @@ class OrcaMonitor {
     // Attach recent trace tools to matching tasks/agents
     for (const tr of traces) {
       if (tr.tools.length === 0) continue;
-      if (coderAgent.currentTaskId === tr.taskId) {
+      if (coderAgent && coderAgent.currentTaskId === tr.taskId) {
         for (const t of tr.tools) {
           if (!coderAgent.activeTools.includes(t)) coderAgent.activeTools.push(t);
         }
       }
-      if (verifierAgent.currentTaskId === tr.taskId) {
+      if (verifierAgent && verifierAgent.currentTaskId === tr.taskId) {
         for (const t of tr.tools) {
           if (!verifierAgent.activeTools.includes(t)) verifierAgent.activeTools.push(t);
         }
@@ -1230,6 +1579,7 @@ class OrcaMonitor {
           mode: 'normal',
           workingCount: 0,
           loadedCount: 0,
+          runningSessionsCount: 0,
           totalAgents: 0,
           loadedModelsCount: 0,
           aiCpuPercent: 0,
@@ -1248,13 +1598,26 @@ class OrcaMonitor {
       return normalSnapshot;
     }
 
-    const agents = [...agentsByRole.values(), ...extraAgents].map((ag) => ({
-      ...ag,
-      ramGb: Math.round((ag.ramMb / 1024) * 100) / 100,
-    }));
+    // Sort so active/working AI sessions appear at the top, followed by loaded sessions, then idle Orca roles
+    const statusOrder = { working: 0, loaded: 1, idle: 2 };
+    const agents = [...agentsByRole.values(), ...extraAgents]
+      .map((ag) => ({
+        ...ag,
+        source: ag.source || 'local',
+        ramGb: Math.round((ag.ramMb / 1024) * 100) / 100,
+      }))
+      .sort((a, b) => {
+        const sDiff = (statusOrder[a.status] ?? 9) - (statusOrder[b.status] ?? 9);
+        if (sDiff !== 0) return sDiff;
+        if (b.cpuPercent !== a.cpuPercent) return b.cpuPercent - a.cpuPercent;
+        return b.ramMb - a.ramMb;
+      });
 
     const workingCount = agents.filter((a) => a.status === 'working').length;
     const loadedCount = agents.filter((a) => a.status === 'loaded' || a.status === 'working').length;
+    const runningSessionsCount = agents.filter(
+      (a) => a.status === 'working' || a.status === 'loaded'
+    ).length;
     const aiCpuPercent = Math.round(
       (agents.reduce((sum, a) => sum + (a.cpuPercent || 0), 0) + daemonCpu) * 10
     ) / 10;
@@ -1263,13 +1626,12 @@ class OrcaMonitor {
     );
     const aiRamGb = Math.round((aiRamMb / 1024) * 100) / 100;
 
-    // Local AI is considered actively processing when any worker is working,
-    // a model is loaded in VRAM/unified RAM, or local inference CPU >= 5%
+    // Engage AI Yield Eco mode when heavy AI work is actively happening (not merely idle CLI hubs)
     const aiProcessingActive =
-      workingCount > 0 || ollama.models.length > 0 || aiCpuPercent >= 5;
+      workingCount > 0 || ollama.models.length > 0 || aiCpuPercent >= 5 || aiRamGb >= 2;
 
     const mode =
-      workingCount > 0 || ollama.models.length > 0 || escalatedTasks.length > 0
+      workingCount > 0 || runningSessionsCount > 0 || ollama.models.length > 0 || escalatedTasks.length > 0
         ? 'active'
         : this.workspacePath || hasAiRuntime
           ? 'standby'
@@ -1289,6 +1651,7 @@ class OrcaMonitor {
         mode,
         workingCount,
         loadedCount,
+        runningSessionsCount,
         totalAgents: agents.length,
         loadedModelsCount: ollama.models.length,
         aiCpuPercent,

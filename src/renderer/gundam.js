@@ -38,10 +38,12 @@ const UNIT_ROSTER = {
     podTrim: '#F59E0B',
     podStripe: '#2563EB',
     sprites: {
-      idle: 'assets/sprites/idle.png',
+      idle: 'assets/sprites/sleep.png',
       patrol: 'assets/sprites/patrol.png',
       full_burst: 'assets/sprites/full_burst.png',
+      beam_saber: 'assets/sprites/beam_shield.png',
       beam_shield: 'assets/sprites/beam_shield.png',
+      overdrive: 'assets/sprites/beam_shield.png',
       sleep: 'assets/sprites/sleep.png',
     },
     quips: [
@@ -70,9 +72,11 @@ const UNIT_ROSTER = {
     podStripe: '#FB7185',
     sprites: {
       idle: 'assets/sprites/ij_idle.png',
-      patrol: 'assets/sprites/ij_idle.png',
-      full_burst: 'assets/sprites/ij_idle.png',
+      patrol: 'assets/sprites/ij_combat.png',
+      full_burst: 'assets/sprites/ij_combat.png',
+      beam_saber: 'assets/sprites/ij_combat.png',
       beam_shield: 'assets/sprites/ij_idle.png',
+      overdrive: 'assets/sprites/ij_combat.png',
       sleep: 'assets/sprites/ij_idle.png',
     },
     quips: [
@@ -101,9 +105,11 @@ const UNIT_ROSTER = {
     podStripe: '#38BDF8',
     sprites: {
       idle: 'assets/sprites/destiny_idle.png',
-      patrol: 'assets/sprites/destiny_idle.png',
-      full_burst: 'assets/sprites/destiny_idle.png',
+      patrol: 'assets/sprites/destiny_combat.png',
+      full_burst: 'assets/sprites/destiny_combat.png',
+      beam_saber: 'assets/sprites/destiny_combat.png',
       beam_shield: 'assets/sprites/destiny_idle.png',
+      overdrive: 'assets/sprites/destiny_combat.png',
       sleep: 'assets/sprites/destiny_idle.png',
     },
     quips: [
@@ -134,7 +140,9 @@ const UNIT_ROSTER = {
       idle: 'assets/sprites/akatsuki_idle.png',
       patrol: 'assets/sprites/akatsuki_combat.png',
       full_burst: 'assets/sprites/akatsuki_combat.png',
+      beam_saber: 'assets/sprites/akatsuki_combat.png',
       beam_shield: 'assets/sprites/akatsuki_combat.png',
+      overdrive: 'assets/sprites/akatsuki_combat.png',
       sleep: 'assets/sprites/akatsuki_idle.png',
     },
     quips: [
@@ -164,9 +172,12 @@ const UNIT_ROSTER = {
     podStripe: '#38BDF8',
     sprites: {
       idle: 'assets/sprites/kira_idle.png',
-      patrol: 'assets/sprites/kira_idle.png',
-      full_burst: 'assets/sprites/kira_idle.png',
-      beam_shield: 'assets/sprites/kira_idle.png',
+      patrol: 'assets/sprites/kira_seed.png',
+      full_burst: 'assets/sprites/kira_seed.png',
+      beam_saber: 'assets/sprites/kira_seed.png',
+      beam_shield: 'assets/sprites/kira_seed.png',
+      overdrive: 'assets/sprites/kira_seed.png',
+      radar_scan: 'assets/sprites/kira_seed.png',
       sleep: 'assets/sprites/kira_idle.png',
     },
     quips: [
@@ -196,9 +207,13 @@ const UNIT_ROSTER = {
     podStripe: '#EC4899',
     sprites: {
       idle: 'assets/sprites/lacus_idle.png',
-      patrol: 'assets/sprites/lacus_idle.png',
-      full_burst: 'assets/sprites/lacus_idle.png',
+      patrol: 'assets/sprites/lacus_sing.png',
+      full_burst: 'assets/sprites/lacus_sing.png',
+      dragoon_orbit: 'assets/sprites/lacus_sing.png',
+      salute: 'assets/sprites/lacus_sing.png',
+      barrel_roll: 'assets/sprites/lacus_sing.png',
       beam_shield: 'assets/sprites/lacus_idle.png',
+      overdrive: 'assets/sprites/lacus_sing.png',
       sleep: 'assets/sprites/lacus_idle.png',
     },
     quips: [
@@ -319,8 +334,11 @@ class StrikeFreedomRenderer {
 
   resolveSpriteSrc(mode) {
     const s = this.unit.sprites;
+    if (s[mode]) return s[mode];
     if (mode === 'patrol' || mode === 'barrel_roll') return s.patrol || s.idle;
-    if (mode === 'full_burst' || mode === 'overdrive' || mode === 'beam_saber') return s.full_burst || s.idle;
+    if (mode === 'full_burst') return s.full_burst || s.idle;
+    if (mode === 'beam_saber') return s.beam_saber || s.full_burst || s.idle;
+    if (mode === 'overdrive') return s.overdrive || s.full_burst || s.idle;
     if (mode === 'beam_shield') return s.beam_shield || s.idle;
     if (mode === 'sleep') return s.sleep || s.idle;
     return s.idle;
@@ -342,8 +360,8 @@ class StrikeFreedomRenderer {
 
   resize() {
     const nativeDpr = window.devicePixelRatio || 1;
-    // Cap DPR to 1x in Eco / AI Yield mode (4x fewer pixels on Retina displays)
-    const dpr = this.ecoMode ? 1 : Math.min(nativeDpr, 1.5);
+    // Always preserve crisp Retina sharpness (up to 2x DPR); CPU savings come from low FPS scheduling
+    const dpr = Math.min(nativeDpr, 2);
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(300, Math.round(rect.width || 460));
     const h = Math.max(240, Math.round(rect.height || 260));
@@ -724,32 +742,39 @@ class StrikeFreedomRenderer {
       this.drawOverdriveAura(ctx, t);
     }
 
-    // 6. Studio-Anime Gundam Sprite (with smooth cross-fade)
-    const targetH = 216;
+    // 5.5 Human Pilot Aura (Lacus Calming Harmony / Concert Ribbons, Kira Protective Ward) — strictly BEHIND sprite!
+    if (this.unit.isHuman && (this.rig.shieldAlpha > 0.05 || this.rig.beamFire > 0.05)) {
+      this.drawHumanAuraBehind(ctx, t);
+    }
+
+    // 6. Studio-Anime Gundam / Pilot Sprite (with smooth cross-fade)
+    const targetH = this.unit.isHuman ? 226 : 220;
     if (this.spriteBlend < 1.0) {
       this.drawSpriteFit(ctx, this.prevSpriteSrc, 1.0 - this.spriteBlend, targetH);
     }
     this.drawSpriteFit(ctx, this.currentSpriteSrc, this.spriteBlend, targetH);
 
-    // 7. Golden V-fin Star Glint
-    const glintPhase = (t * 0.85) % 4.5;
-    if (glintPhase < 0.45 || this.mode === 'salute' || this.mode === 'overdrive') {
-      const gAlpha = this.mode === 'salute' || this.mode === 'overdrive' ? 0.95 : Math.sin((glintPhase / 0.45) * Math.PI);
-      this.drawStarGlint(ctx, 10, -64, 11 * gAlpha, gAlpha);
+    // 7. Golden V-fin Star Glint (Mecha only — never put a mecha glint over a human pilot's face)
+    if (!this.unit.isHuman) {
+      const glintPhase = (t * 0.85) % 4.5;
+      if (glintPhase < 0.45 || this.mode === 'salute' || this.mode === 'overdrive') {
+        const gAlpha = this.mode === 'salute' || this.mode === 'overdrive' ? 0.95 : Math.sin((glintPhase / 0.45) * Math.PI);
+        this.drawStarGlint(ctx, 10, -64, 11 * gAlpha, gAlpha);
+      }
     }
 
-    // 8. HiMAT Full Burst Multi-Beam Volley FX
-    if (this.rig.beamFire > 0.15) {
+    // 8. HiMAT Full Burst Multi-Beam Volley FX (Mecha weapon beams)
+    if (!this.unit.isHuman && this.rig.beamFire > 0.15) {
       this.drawFullBurstBeams(ctx, t);
     }
 
-    // 9. MX2200 Dual Hexagonal Beam Shields
-    if (this.rig.shieldAlpha > 0.05) {
+    // 9. Mecha Beam Shields (Human pilots use clean behind-sprite aura above — NEVER block pilot body!)
+    if (!this.unit.isHuman && this.rig.shieldAlpha > 0.05) {
       this.drawBeamShields(ctx, t);
     }
 
-    // 10. Twin Beam Saber Cross-Slash FX
-    if (this.rig.saberAlpha > 0.05) {
+    // 10. Mecha Melee Slash FX
+    if (!this.unit.isHuman && this.rig.saberAlpha > 0.05) {
       this.drawBeamSaberSlash(ctx, t);
     }
 
@@ -993,6 +1018,87 @@ class StrikeFreedomRenderer {
     ctx.restore();
   }
 
+  /**
+   * Studio-anime behind-character aura for human pilots (Lacus Clyne & Kira Yamato).
+   * Strictly rendered BEHIND the character sprite so faces, outfits, and expressions stay 100% crisp.
+   */
+  drawHumanAuraBehind(ctx, t) {
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    const power = Math.max(this.rig.shieldAlpha, this.rig.beamFire);
+    const [wr, wg, wb] = this.unit.wingsColor;
+
+    if (this.unitId === 'lacus') {
+      // Soft rose-gold concert spotlight & serene harmonic ring behind Lacus (Fields of Hope / SEED FREEDOM)
+      const glowR = 112 * (0.95 + Math.sin(t * 2.6) * 0.05);
+      const glow = ctx.createRadialGradient(0, -14, 16, 0, -14, glowR);
+      glow.addColorStop(0, `rgba(255, 241, 242, ${0.38 * power})`);
+      glow.addColorStop(0.45, `rgba(244, 114, 182, ${0.24 * power})`);
+      glow.addColorStop(0.8, `rgba(254, 240, 138, ${0.12 * power})`);
+      glow.addColorStop(1, 'rgba(244, 114, 182, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(0, -14, glowR, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Delicate flowing rose-gold silk music ribbons behind her silhouette
+      for (const offset of [-1, 1]) {
+        const ribbonGrad = ctx.createLinearGradient(-125, 0, 125, 0);
+        ribbonGrad.addColorStop(0, 'rgba(244, 114, 182, 0)');
+        ribbonGrad.addColorStop(0.25, offset < 0 ? `rgba(244, 114, 182, ${0.55 * power})` : `rgba(254, 240, 138, ${0.52 * power})`);
+        ribbonGrad.addColorStop(0.75, offset < 0 ? `rgba(254, 240, 138, ${0.48 * power})` : `rgba(244, 114, 182, ${0.52 * power})`);
+        ribbonGrad.addColorStop(1, 'rgba(254, 240, 138, 0)');
+        ctx.strokeStyle = ribbonGrad;
+        ctx.lineWidth = this.rig.beamFire > 0.2 ? 3.2 : 2.2;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let x = -125; x <= 125; x += 12) {
+          const y = offset * 26 - 10 + Math.sin(x * 0.042 + t * 3.4 + offset) * 16;
+          if (x === -125) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      }
+
+      // Gentle expanding golden harmonic halo ring behind shoulders
+      for (let k = 0; k < 2; k += 1) {
+        const phase = (t * 0.9 + k * 0.5) % 1;
+        const r = 42 + phase * 68;
+        ctx.strokeStyle = `rgba(254, 240, 138, ${(1 - phase) * 0.45 * power})`;
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, -16, r, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      ctx.restore();
+      return;
+    }
+
+    // Kira Yamato: Sleek translucent indigo-cyan Compass tactical ward ring behind him
+    const wardR = 96;
+    const wGrad = ctx.createRadialGradient(0, -12, 20, 0, -12, wardR);
+    wGrad.addColorStop(0, `rgba(224, 231, 255, ${0.26 * power})`);
+    wGrad.addColorStop(0.55, `rgba(${wr}, ${wg}, ${wb}, ${0.2 * power})`);
+    wGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+    ctx.fillStyle = wGrad;
+    ctx.beginPath();
+    ctx.arc(0, -12, wardR, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.translate(0, -12);
+    ctx.rotate(t * 0.55);
+    ctx.strokeStyle = `rgba(56, 189, 248, ${0.58 * power})`;
+    ctx.lineWidth = 1.8;
+    ctx.setLineDash([14, 8]);
+    ctx.beginPath();
+    ctx.arc(0, 0, 82, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    ctx.restore();
+  }
+
   drawOverdriveAura(ctx, t) {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
@@ -1062,38 +1168,38 @@ class StrikeFreedomRenderer {
     // 1. ZGMF-X42S Destiny Gundam: Colossal single MMI-714 Arondight Anti-Ship Sword heavy cleave!
     if (this.unitId === 'destiny') {
       const p = (t * 1.65) % 1;
-      const fade = Math.sin(p * Math.PI) * a;
+      const fade = (0.35 + 0.65 * Math.sin(p * Math.PI)) * a;
       ctx.save();
-      ctx.translate(4, -8);
-      ctx.rotate(-0.95 + p * 1.65);
+      ctx.translate(-32, -8);
+      ctx.rotate(-0.65 + Math.sin(t * 4.5) * 0.35);
 
-      const grad = ctx.createLinearGradient(-155, -20, 145, 20);
+      const grad = ctx.createLinearGradient(-135, -18, 125, 18);
       grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
-      grad.addColorStop(0.3, '#38BDF8');
+      grad.addColorStop(0.28, '#38BDF8');
       grad.addColorStop(0.55, '#FFFFFF');
-      grad.addColorStop(0.82, '#F43F5E');
+      grad.addColorStop(0.84, '#F43F5E');
       grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
 
       ctx.fillStyle = grad;
-      ctx.globalAlpha = 0.88 * fade;
+      ctx.globalAlpha = 0.82 * fade;
       ctx.beginPath();
-      ctx.moveTo(-148, 0);
-      ctx.quadraticCurveTo(0, -48 - p * 16, 148, 4);
-      ctx.quadraticCurveTo(0, -14, -148, 0);
+      ctx.moveTo(-132, 0);
+      ctx.quadraticCurveTo(0, -44 - p * 14, 128, 4);
+      ctx.quadraticCurveTo(0, -12, -132, 0);
       ctx.closePath();
       ctx.fill();
 
       ctx.strokeStyle = '#FFFFFF';
-      ctx.globalAlpha = 0.96 * fade;
-      ctx.lineWidth = 3.4;
+      ctx.globalAlpha = 0.94 * fade;
+      ctx.lineWidth = 3.0;
       ctx.beginPath();
-      ctx.moveTo(-132, -2);
-      ctx.quadraticCurveTo(0, -34 - p * 10, 134, 2);
+      ctx.moveTo(-118, -2);
+      ctx.quadraticCurveTo(0, -32 - p * 10, 118, 2);
       ctx.stroke();
       ctx.restore();
 
-      if (fade > 0.35) {
-        this.drawStarGlint(ctx, 22, -16, 20 * fade, fade);
+      if (fade > 0.45) {
+        this.drawStarGlint(ctx, -56, -24, 16 * fade, fade);
       }
       ctx.restore();
       return;
@@ -1375,18 +1481,18 @@ class StrikeFreedomRenderer {
     }
 
     if (this.unitId === 'destiny') {
-      // Destiny Gundam (X42S): M2000GX Long-Range Beam Cannon + iconic Palma Fiocina palm beam eruption!
-      drawBeam(28, -82, 192, -112, 5.4, '#38BDF8');
-      // Palma Fiocina glowing palm sphere charge + point-blank crimson blast
-      const pfGrad = ctx.createRadialGradient(-56, -12, 2, -56, -12, 24);
+      // Destiny Gundam (X42S): Align with destiny_combat.png (Palma Fiocina glowing left palm on right + M2000GX shoulder beam!)
+      drawBeam(-26, -86, -188, -112, 5.2, '#38BDF8');
+      // Palma Fiocina glowing palm sphere on Destiny's outstretched left hand (+44, -18)
+      const pfGrad = ctx.createRadialGradient(44, -18, 2, 44, -18, 22);
       pfGrad.addColorStop(0, `rgba(255, 255, 255, ${0.98 * power})`);
-      pfGrad.addColorStop(0.45, `rgba(244, 63, 94, ${0.85 * power})`);
+      pfGrad.addColorStop(0.45, `rgba(56, 189, 248, ${0.85 * power})`);
       pfGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
       ctx.fillStyle = pfGrad;
       ctx.beginPath();
-      ctx.arc(-56, -12, 24, 0, Math.PI * 2);
+      ctx.arc(44, -18, 22, 0, Math.PI * 2);
       ctx.fill();
-      drawBeam(-56, -12, -205, 16, 5.6, '#F43F5E');
+      drawBeam(44, -18, 202, -4, 5.4, '#38BDF8');
       ctx.restore();
       return;
     }
