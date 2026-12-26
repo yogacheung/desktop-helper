@@ -5,6 +5,26 @@ const os = require('node:os');
 const MAX_SPRITE_BYTES = 8 * 1024 * 1024; // 8 MB safety limit
 const ALLOWED_EXTS = new Set(['.png', '.webp']);
 
+function hasValidImageSignature(buf, ext) {
+  if (!Buffer.isBuffer(buf) || buf.length < 12) return false;
+  if (ext === '.png') {
+    return (
+      buf[0] === 0x89 &&
+      buf[1] === 0x50 &&
+      buf[2] === 0x4e &&
+      buf[3] === 0x47 &&
+      buf[4] === 0x0d &&
+      buf[5] === 0x0a &&
+      buf[6] === 0x1a &&
+      buf[7] === 0x0a
+    );
+  }
+  if (ext === '.webp') {
+    return buf.subarray(0, 4).toString('ascii') === 'RIFF' && buf.subarray(8, 12).toString('ascii') === 'WEBP';
+  }
+  return false;
+}
+
 function getCustomUnitsDir() {
   if (process.platform === 'win32') {
     const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
@@ -62,6 +82,9 @@ function loadCustomUnits(dirPath = getCustomUnitsDir()) {
       const stat = fs.statSync(fullPath);
       if (stat.size <= 0 || stat.size > MAX_SPRITE_BYTES) continue;
 
+      const rawBytes = fs.readFileSync(fullPath);
+      if (!hasValidImageSignature(rawBytes, ext)) continue;
+
       let id = sanitizeUnitId(entry.name);
       let suffix = 2;
       while (seenIds.has(id)) {
@@ -71,7 +94,7 @@ function loadCustomUnits(dirPath = getCustomUnitsDir()) {
       seenIds.add(id);
 
       const mime = ext === '.webp' ? 'image/webp' : 'image/png';
-      const dataUrl = `data:${mime};base64,${fs.readFileSync(fullPath).toString('base64')}`;
+      const dataUrl = `data:${mime};base64,${rawBytes.toString('base64')}`;
       const name = formatDisplayName(entry.name);
       const code = name
         .replace(/[^A-Za-z0-9]/g, '')

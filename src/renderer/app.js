@@ -8,7 +8,6 @@
   const speechBubble = document.getElementById('speech-bubble');
   const speechText = document.getElementById('speech-text');
   const hudDrawer = document.getElementById('hud-drawer');
-  const statusPill = document.getElementById('status-pill');
   const pillDot = document.getElementById('pill-status-dot');
 
   const STORAGE_KEY_TASKS = 'sf_tactical_tasks_v1';
@@ -18,6 +17,12 @@
 
   const state = {
     hudOpen: false,
+    activeTab: 'sys',
+    taskView: 'notes', // auto-switches to 'orca' when Orca tasks exist unless user chose manually
+    userPickedTaskView: false,
+    taskStageFilter: 'all',
+    powerMode: 'auto', // 'auto' (AI Yield) | 'eco' | 'standard'
+    ecoActive: false,
     autoReact: true,
     sfxEnabled: false,
     patrolMove: false,
@@ -33,6 +38,8 @@
     lastActivityAt: Date.now(),
     manualOverrideUntil: 0,
     lastTelemetry: null,
+    lastOrcaSignature: '',
+    lastTaskSignature: '',
     ignoreMouse: true,
   };
 
@@ -49,6 +56,9 @@
       state.unitId = saved.unitId;
       gundam.setUnit(saved.unitId);
     }
+    if (['auto', 'eco', 'standard'].includes(saved.powerMode)) {
+      state.powerMode = saved.powerMode;
+    }
   } catch {
     // ignore storage errors
   }
@@ -62,10 +72,36 @@
           sfxEnabled: state.sfxEnabled,
           scale: gundam.scale,
           unitId: state.unitId,
+          powerMode: state.powerMode,
         })
       );
     } catch {
       // ignore
+    }
+  }
+
+  function applyEcoVisualState(ecoActive) {
+    const next = Boolean(ecoActive);
+    if (state.ecoActive === next) return;
+    state.ecoActive = next;
+    document.body.classList.toggle('eco-mode', next);
+    gundam.setEcoMode(next);
+    const ecoPill = document.getElementById('pill-eco-badge');
+    if (ecoPill) ecoPill.classList.toggle('hidden', !next);
+  }
+
+  function syncPowerButtons(mode) {
+    state.powerMode = mode;
+    document.querySelectorAll('.power-btn').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset.power === mode);
+    });
+    if (mode === 'eco') applyEcoVisualState(true);
+    else if (mode === 'standard') applyEcoVisualState(false);
+  }
+
+  function syncHudStateToMain() {
+    if (api && typeof api.setHudState === 'function') {
+      api.setHudState(state.hudOpen, state.activeTab);
     }
   }
 
@@ -126,7 +162,6 @@
     state.manualOverrideUntil = 0;
     gundam.setUnit(unitId);
 
-    // Ensure current animation is valid for the newly selected character
     if (typeof window.getCharacterCatalog === 'function') {
       const catalog = window.getCharacterCatalog(unitId);
       const supported = catalog.animations.some((a) => a.mode === gundam.mode);
@@ -173,7 +208,6 @@
     state.manualMode = mode;
     if (isManual) {
       state.autoOverrideMode = null;
-      // Give manual selections a 12-second grace period before auto-react resumes
       state.manualOverrideUntil = Date.now() + 12000;
       state.lastActivityAt = Date.now();
     }
@@ -187,9 +221,36 @@
     }
   }
 
-  function toggleHud(force) {
+  function refreshVisibleHudFromCache() {
+    if (!state.hudOpen || !state.lastTelemetry) return;
+    state.lastOrcaSignature = '';
+    state.lastTaskSignature = '';
+    handleTelemetry(state.lastTelemetry);
+  }
+
+  function switchTab(tab) {
+    state.activeTab = tab;
+    document.querySelectorAll('.hud-tab').forEach((b) => {
+      const active = b.dataset.tab === tab;
+      b.classList.toggle('active', active);
+      b.setAttribute('aria-selected', String(active));
+    });
+    document.querySelectorAll('.hud-panel').forEach((panel) => {
+      panel.classList.toggle('active', panel.id === `panel-${tab}`);
+    });
+    syncHudStateToMain();
+    refreshVisibleHudFromCache();
+  }
+
+  function toggleHud(force, targetTab = null) {
     state.hudOpen = typeof force === 'boolean' ? force : !state.hudOpen;
     hudDrawer.classList.toggle('hidden', !state.hudOpen);
+    if (state.hudOpen && targetTab) {
+      switchTab(targetTab);
+    } else {
+      syncHudStateToMain();
+      refreshVisibleHudFromCache();
+    }
   }
 
   // --- Click-through & Dragging Logic ---
@@ -202,7 +263,9 @@
   let lastDragX = 0;
 
   window.addEventListener('mousemove', (e) => {
-    gundam.setPointerLook(e.clientX, e.clientY);
+    if (!state.ecoActive) {
+      gundam.setPointerLook(e.clientX, e.clientY);
+    }
 
     if (dragging) {
       const dx = e.screenX - dragStartScreenX;
@@ -257,7 +320,6 @@
     gundam.setDragging(false, 0);
 
     if (!dragMoved) {
-      // Single click on Strike Freedom -> playful salute or cycle reaction!
       if (gundam.mode === 'sleep') {
         setAnimationMode('idle', true);
       } else {
@@ -280,6 +342,13 @@
   // --- Pill & HUD Navigation ---
   document.getElementById('btn-toggle-hud').addEventListener('click', () => toggleHud());
   document.getElementById('btn-close-hud').addEventListener('click', () => toggleHud(false));
+  document.getElementById('btn-pill-orca')?.addEventListener('click', () => {
+    if (state.hudOpen && state.activeTab === 'orca') {
+      toggleHud(false);
+    } else {
+      toggleHud(true, 'orca');
+    }
+  });
   document.getElementById('btn-cycle-unit').addEventListener('click', () => {
     const idx = (unitOrder.indexOf(state.unitId) + 1) % unitOrder.length;
     setUnit(unitOrder[idx], true);
@@ -288,13 +357,27 @@
     card.addEventListener('click', () => setUnit(card.dataset.unit, true));
   });
 
+  document.getElementById('btn-orca-workspace')?.addEventListener('click', async () => {
+    if (!api || typeof api.selectOrcaWorkspace !== 'function') return;
+    const res = await api.selectOrcaWorkspace();
+    if (res && res.ok && res.workspacePath) {
+      const name = res.workspacePath.split(/[\\/]/).pop();
+      say(`Linked Orca workspace: ${name}`, 3000);
+    }
+  });
+
+  document.getElementById('btn-orca-refresh')?.addEventListener('click', () => {
+    if (api && typeof api.refreshOrcaNow === 'function') {
+      api.refreshOrcaNow();
+    }
+  });
+
   async function loadAndRenderCustomUnits(announce = false) {
     if (!api || typeof api.getCustomUnits !== 'function') return;
     const customList = await api.getCustomUnits();
     const grid = document.getElementById('unit-grid');
     if (!grid) return;
 
-    // Remove previously rendered custom cards
     grid.querySelectorAll('.unit-card.custom-unit').forEach((el) => el.remove());
     unitOrder = [...BUILTIN_UNITS];
 
@@ -342,6 +425,7 @@
 
   loadAndRenderCustomUnits(false);
   syncUnitUI();
+
   document.getElementById('btn-quick-burst').addEventListener('click', () => {
     const catalog = typeof window.getCharacterCatalog === 'function' ? window.getCharacterCatalog(state.unitId) : null;
     const quickMode = catalog?.quickMode || 'full_burst';
@@ -353,19 +437,62 @@
   });
 
   document.querySelectorAll('.hud-tab').forEach((tabBtn) => {
-    tabBtn.addEventListener('click', () => {
-      const tab = tabBtn.dataset.tab;
-      document.querySelectorAll('.hud-tab').forEach((b) => {
-        b.classList.toggle('active', b === tabBtn);
-        b.setAttribute('aria-selected', String(b === tabBtn));
-      });
-      document.querySelectorAll('.hud-panel').forEach((panel) => {
-        panel.classList.toggle('active', panel.id === `panel-${tab}`);
-      });
+    tabBtn.addEventListener('click', () => switchTab(tabBtn.dataset.tab));
+  });
+
+  function applyTaskView(view) {
+    state.taskView = view;
+    document.querySelectorAll('.seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.taskView === view));
+    document.getElementById('orca-tasks-view')?.classList.toggle('active', view === 'orca');
+    document.getElementById('local-tasks-view')?.classList.toggle('active', view === 'notes');
+  }
+
+  // Tasks sub-view switcher (Orca Queue vs Quick Notes)
+  document.querySelectorAll('.seg-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.userPickedTaskView = true;
+      applyTaskView(btn.dataset.taskView);
+    });
+  });
+  applyTaskView(state.taskView);
+
+  // Orca stage filter chips
+  document.querySelectorAll('.stage-chip').forEach((chip) => {
+    chip.addEventListener('click', () => {
+      state.taskStageFilter = chip.dataset.stage || 'all';
+      document.querySelectorAll('.stage-chip').forEach((c) => c.classList.toggle('active', c === chip));
+      state.lastTaskSignature = '';
+      if (state.lastTelemetry?.orca) {
+        renderOrcaTasks(state.lastTelemetry.orca);
+      }
     });
   });
 
-  // Animation buttons are dynamically wired in renderAnimGridForUnit()
+  // Power / AI Yield Mode buttons
+  document.querySelectorAll('.power-btn').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const mode = btn.dataset.power || 'auto';
+      syncPowerButtons(mode);
+      savePrefs();
+      if (api && typeof api.setPowerMode === 'function') {
+        await api.setPowerMode(mode);
+      }
+      const labels = {
+        auto: 'AI Yield active: auto-reduces Helper CPU/RAM when local AI runs.',
+        eco: 'Ultra-Low Eco locked: minimal CPU & RAM footprint.',
+        standard: 'Standard mode: higher FPS & glass blur enabled.',
+      };
+      say(labels[mode] || 'Power mode updated.', 3000);
+    });
+  });
+
+  if (api && typeof api.getPowerMode === 'function') {
+    api.getPowerMode().then((m) => {
+      if (m) syncPowerButtons(m);
+    });
+  } else {
+    syncPowerButtons(state.powerMode);
+  }
 
   const chkAutoReact = document.getElementById('chk-auto-react');
   chkAutoReact.checked = state.autoReact;
@@ -421,11 +548,17 @@
     });
   });
 
-  // --- Formatting Helpers & Telemetry Rendering ---
+  // --- Formatting Helpers ---
   function formatRate(bytesPerSec) {
     if (!bytesPerSec || bytesPerSec < 1024) return `${Math.round(bytesPerSec || 0)} B/s`;
     if (bytesPerSec < 1024 * 1024) return `${(bytesPerSec / 1024).toFixed(1)} KB/s`;
     return `${(bytesPerSec / (1024 * 1024)).toFixed(2)} MB/s`;
+  }
+
+  function formatRam(ramMb) {
+    if (!ramMb || ramMb <= 0) return '0 MB';
+    if (ramMb >= 1024) return `${(ramMb / 1024).toFixed(1)} GB`;
+    return `${Math.round(ramMb)} MB`;
   }
 
   function formatUptime(sec) {
@@ -436,7 +569,7 @@
   }
 
   function renderSparkline(polylineEl, values) {
-    if (!values.length) return;
+    if (!values.length || !polylineEl) return;
     const maxPts = 30;
     const w = 360;
     const h = 30;
@@ -451,71 +584,388 @@
     polylineEl.setAttribute('points', pts);
   }
 
+  // --- Orca Sub-Agents Rendering (Requirements 1 & 2) ---
+  function renderOrcaAgents(orca) {
+    if (!orca) return;
+    const sum = orca.summary || {};
+
+    // Floating Pill AI chip — hidden in normal CPU/RAM mode when no AI agent/model is active
+    const pillBtn = document.getElementById('btn-pill-orca');
+    const pillCount = document.getElementById('pill-orca-count');
+    const hasPillActivity = Boolean(
+      (sum.workingCount || 0) > 0 || (sum.loadedModelsCount || 0) > 0 || (sum.escalatedCount || 0) > 0
+    );
+    if (pillBtn && pillCount) {
+      pillBtn.classList.remove('working', 'loaded', 'escalated');
+      pillBtn.classList.toggle('hidden', !hasPillActivity);
+      if (sum.escalatedCount > 0) {
+        pillBtn.classList.add('escalated');
+        pillCount.textContent = `!${sum.escalatedCount}`;
+        pillBtn.title = `Orca: ${sum.escalatedCount} escalated task(s) • ${sum.workingCount || 0} working`;
+      } else if (sum.workingCount > 0) {
+        pillBtn.classList.add('working');
+        pillCount.textContent = sum.aiRamGb >= 1 ? `${sum.workingCount}·${sum.aiRamGb.toFixed(0)}G` : String(sum.workingCount);
+        pillBtn.title = `Orca: ${sum.workingCount} sub-agent(s) working • ${sum.aiCpuPercent}% CPU • ${sum.aiRamGb} GB RAM`;
+      } else if (sum.loadedModelsCount > 0) {
+        pillBtn.classList.add('loaded');
+        pillCount.textContent = `${sum.loadedModelsCount}M`;
+        pillBtn.title = `Orca: ${sum.loadedModelsCount} local model(s) loaded (${sum.aiRamGb} GB)`;
+      } else {
+        pillCount.textContent = '0';
+      }
+    }
+
+    // Skip DOM rebuild of ORCA panel if HUD is closed or on another tab
+    if (!state.hudOpen || state.activeTab !== 'orca') return;
+
+    const badge = document.getElementById('orca-working-badge');
+    const usage = document.getElementById('orca-ai-usage');
+    const wsBtn = document.getElementById('btn-orca-workspace');
+    const budgetText = document.getElementById('orca-mem-budget-text');
+    const budgetBar = document.getElementById('bar-orca-ram');
+
+    if (badge) {
+      badge.className = 'orca-badge';
+      if (sum.workingCount > 0) {
+        badge.classList.add('working');
+        badge.textContent = `${sum.workingCount} WORKING`;
+      } else if (sum.loadedModelsCount > 0) {
+        badge.classList.add('loaded');
+        badge.textContent = `${sum.loadedModelsCount} LOADED`;
+      } else if (orca.connected) {
+        badge.textContent = 'STANDBY';
+      } else {
+        badge.textContent = 'NORMAL';
+      }
+    }
+
+    if (usage) {
+      usage.textContent = `AI ${(sum.aiCpuPercent || 0).toFixed(0)}% CPU · ${(sum.aiRamGb || 0).toFixed(1)} GB`;
+    }
+
+    if (wsBtn) {
+      wsBtn.textContent = orca.workspaceName ? `📁 ${orca.workspaceName}` : '📁 Select Orca';
+      wsBtn.title = orca.workspacePath || 'Select Orca-Agent workspace folder';
+    }
+
+    document.getElementById('dot-ollama')?.classList.toggle('on', Boolean(orca.ollamaOnline));
+    document.getElementById('dot-litellm')?.classList.toggle('on', Boolean(orca.litellmOnline));
+    document.getElementById('dot-mcp')?.classList.toggle('on', Boolean(orca.mcpOnline));
+
+    const safePeak = sum.safePeakGb || 27.5;
+    const ramPct = Math.min(100, Math.round(((sum.aiRamGb || 0) / safePeak) * 100));
+    if (budgetText) {
+      budgetText.textContent = `${(sum.aiRamGb || 0).toFixed(1)} / ${safePeak} GB safe`;
+    }
+    if (budgetBar) {
+      budgetBar.style.width = `${ramPct}%`;
+      budgetBar.classList.toggle('warn', ramPct >= 85);
+    }
+
+    // Avoid redundant DOM churn if agent snapshot hasn't changed
+    const agents = Array.isArray(orca.agents) ? orca.agents : [];
+    const sig = JSON.stringify(
+      agents.map((a) => [a.id, a.status, a.model, a.cpuPercent, a.ramMb, a.currentTaskId, a.activeTools])
+    );
+    if (sig === state.lastOrcaSignature) return;
+    state.lastOrcaSignature = sig;
+
+    const listEl = document.getElementById('orca-agent-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+
+    if (agents.length === 0) {
+      const hint = document.createElement('div');
+      hint.className = 'empty-hint';
+      hint.textContent =
+        'Normal CPU & RAM monitor mode — no local AI agents running or connected. Start Ollama/Orca or link a workspace to monitor sub-agents.';
+      listEl.appendChild(hint);
+      return;
+    }
+
+    for (const ag of agents) {
+      const card = document.createElement('div');
+      card.className = `agent-card ${ag.status || 'idle'}`;
+
+      // Row 1: Agent Name, Task Pill, CPU & RAM
+      const head = document.createElement('div');
+      head.className = 'agent-head';
+
+      const nameWrap = document.createElement('div');
+      nameWrap.className = 'agent-name-wrap';
+
+      const dot = document.createElement('span');
+      dot.className = `agent-dot ${ag.status || 'idle'}`;
+
+      const name = document.createElement('span');
+      name.className = 'agent-name';
+      name.textContent = ag.name;
+
+      nameWrap.append(dot, name);
+      if (ag.currentTaskId) {
+        const taskPill = document.createElement('span');
+        taskPill.className = 'agent-task-pill';
+        taskPill.textContent = ag.currentTaskId;
+        nameWrap.appendChild(taskPill);
+      }
+
+      const metrics = document.createElement('span');
+      metrics.className = 'agent-metrics';
+      const cpuStrong = document.createElement('strong');
+      cpuStrong.textContent = `${(ag.cpuPercent || 0).toFixed(1)}%`;
+      metrics.append(cpuStrong, document.createTextNode(` · ${formatRam(ag.ramMb || 0)}`));
+
+      head.append(nameWrap, metrics);
+
+      // Row 2: Model + Route
+      const modelRow = document.createElement('div');
+      modelRow.className = 'agent-model-row';
+
+      const modelPill = document.createElement('span');
+      modelPill.className = 'model-pill';
+      modelPill.textContent = ag.model || 'unassigned';
+      modelPill.title = `Model: ${ag.model || 'none'}`;
+
+      const routeTag = document.createElement('span');
+      routeTag.className = 'route-tag';
+      routeTag.textContent = ag.route || ag.role;
+
+      modelRow.append(modelPill, routeTag);
+
+      // Row 3: Active tools (highlighted) + configured allowed tools
+      const toolsRow = document.createElement('div');
+      toolsRow.className = 'agent-tools-row';
+
+      const activeSet = new Set(ag.activeTools || []);
+      for (const tool of ag.activeTools || []) {
+        const chip = document.createElement('span');
+        chip.className = 'tool-chip active';
+        chip.textContent = `▶ ${tool}`;
+        toolsRow.appendChild(chip);
+      }
+      for (const tool of ag.allowedTools || []) {
+        if (activeSet.has(tool)) continue;
+        const chip = document.createElement('span');
+        chip.className = 'tool-chip';
+        chip.textContent = tool;
+        toolsRow.appendChild(chip);
+      }
+
+      card.append(head, modelRow, toolsRow);
+      listEl.appendChild(card);
+    }
+  }
+
+  // --- Orca Tasks & Progress Rendering (Requirement 3) ---
+  function renderOrcaTasks(orca) {
+    if (!orca || !orca.tasks) return;
+    const t = orca.tasks;
+    const totalChip = document.getElementById('orca-task-total-chip');
+    if (totalChip) totalChip.textContent = String(t.total || 0);
+
+    // If user hasn't explicitly toggled, show Orca Queue when Orca tasks exist and Quick Notes otherwise
+    if (!state.userPickedTaskView) {
+      const preferred = (t.total || 0) > 0 ? 'orca' : 'notes';
+      if (state.taskView !== preferred) applyTaskView(preferred);
+    }
+
+    if (!state.hudOpen || state.activeTab !== 'tasks') return;
+
+    const summaryEl = document.getElementById('orca-progress-summary');
+    const barEl = document.getElementById('bar-orca-progress');
+    if (summaryEl) {
+      summaryEl.textContent = `${t.overallProgressPercent || 0}% (${t.done || 0}/${t.total || 0} done)`;
+    }
+    if (barEl) {
+      barEl.style.width = `${Math.min(100, t.overallProgressPercent || 0)}%`;
+    }
+
+    const counts = t.counts || {};
+    const setCnt = (id, val) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = String(val || 0);
+    };
+    setCnt('cnt-all', t.total);
+    setCnt('cnt-wip', counts['in-progress']);
+    setCnt('cnt-rev', counts.reviews);
+    setCnt('cnt-esc', counts.escalations);
+    setCnt('cnt-bl', counts.backlog);
+    setCnt('cnt-done', counts.done);
+
+    const filtered = (t.items || []).filter(
+      (item) => state.taskStageFilter === 'all' || item.stage === state.taskStageFilter
+    );
+
+    const sig = JSON.stringify([
+      state.taskStageFilter,
+      filtered.map((x) => [x.id, x.stage, x.progressPercent, x.hasWorktree, x.attempts]),
+    ]);
+    if (sig === state.lastTaskSignature) return;
+    state.lastTaskSignature = sig;
+
+    const listEl = document.getElementById('orca-task-list');
+    if (!listEl) return;
+    listEl.innerHTML = '';
+
+    if (filtered.length === 0) {
+      const hint = document.createElement('div');
+      hint.className = 'empty-hint';
+      hint.textContent =
+        t.total === 0
+          ? 'No Orca ops/ tasks detected. Link your orca-agent folder in the ORCA tab.'
+          : `No tasks in "${state.taskStageFilter}".`;
+      listEl.appendChild(hint);
+      return;
+    }
+
+    for (const item of filtered) {
+      const card = document.createElement('div');
+      card.className = `orca-task-card ${item.stage}`;
+
+      const head = document.createElement('div');
+      head.className = 'orca-task-head';
+
+      const titleWrap = document.createElement('span');
+      titleWrap.className = 'orca-task-title';
+      titleWrap.title = `${item.id}: ${item.title}`;
+
+      const idSpan = document.createElement('span');
+      idSpan.className = 'orca-task-id';
+      idSpan.textContent = item.id;
+
+      titleWrap.append(idSpan, document.createTextNode(item.title));
+
+      const stagePill = document.createElement('span');
+      stagePill.className = `stage-pill ${item.stage}`;
+      stagePill.textContent = item.stage === 'in-progress' ? 'WIP' : item.stage;
+
+      head.append(titleWrap, stagePill);
+
+      const meta = document.createElement('div');
+      meta.className = 'orca-task-meta';
+      const metaLeftParts = [];
+      if (item.assignedRole) metaLeftParts.push(item.assignedRole);
+      if (item.hasWorktree) metaLeftParts.push('worktree');
+      if (item.attempts > 0) metaLeftParts.push(`${item.attempts} try`);
+      const leftSpan = document.createElement('span');
+      leftSpan.textContent = metaLeftParts.join(' · ') || 'queued';
+
+      const rightSpan = document.createElement('span');
+      rightSpan.textContent =
+        item.checklistTotal > 0
+          ? `${item.checklistDone}/${item.checklistTotal} (${item.progressPercent}%)`
+          : `${item.progressPercent}%`;
+
+      meta.append(leftSpan, rightSpan);
+
+      const track = document.createElement('div');
+      track.className = 'mini-progress-track';
+      const fill = document.createElement('div');
+      fill.className = `mini-progress-fill ${item.stage}`;
+      fill.style.width = `${Math.min(100, item.progressPercent)}%`;
+      track.appendChild(fill);
+
+      card.append(head, meta, track);
+      listEl.appendChild(card);
+    }
+  }
+
+  // --- Main Telemetry Handler ---
   function handleTelemetry(data) {
     const cpu = Math.round(data.cpuPercent || 0);
     const ram = Math.round(data.memPercent || 0);
 
+    // Apply Eco / AI Yield visual optimizations immediately
+    if (typeof data.powerMode === 'string') {
+      syncPowerButtons(data.powerMode);
+    }
+    if (typeof data.ecoActive === 'boolean') {
+      applyEcoVisualState(data.ecoActive);
+    }
+
+    // Pill metrics (always visible)
     document.getElementById('pill-cpu').textContent = `${cpu}%`;
     document.getElementById('pill-ram').textContent = `${ram}%`;
-    document.getElementById('sys-cpu-val').textContent = `${data.cpuPercent.toFixed(1)}%`;
-    document.getElementById('sys-cores').textContent = `(${data.cpuCores} cores)`;
-    document.getElementById('bar-cpu').style.width = `${Math.min(100, data.cpuPercent)}%`;
-
-    document.getElementById('sys-ram-val').textContent = `${data.memPercent.toFixed(1)}%`;
-    document.getElementById('sys-ram-detail').textContent = `${data.memUsedGb} / ${data.memTotalGb} GB`;
-    document.getElementById('bar-ram').style.width = `${Math.min(100, data.memPercent)}%`;
-
     document.getElementById('hud-os-badge').textContent = data.platform || 'OS';
-
-    if (typeof data.diskPercent === 'number') {
-      document.getElementById('sys-disk-val').textContent = `${data.diskPercent.toFixed(0)}%`;
-      document.getElementById('sys-disk-detail').textContent = `${data.diskUsedGb}/${data.diskTotalGb} GB`;
-    }
-
-    document.getElementById('sys-net-down').textContent = `↓ ${formatRate(data.netRxSec)}`;
-    document.getElementById('sys-net-up').textContent = `↑ ${formatRate(data.netTxSec)}`;
-
-    if (data.hasBattery && typeof data.batteryPercent === 'number') {
-      document.getElementById('sys-third-label').textContent = 'BATTERY';
-      document.getElementById('sys-third-val').textContent = `${data.batteryPercent}%`;
-      document.getElementById('sys-third-sub').textContent = data.batteryCharging ? 'Charging ⚡' : 'On Battery';
-    } else {
-      document.getElementById('sys-third-label').textContent = 'UPTIME';
-      document.getElementById('sys-third-val').textContent = formatUptime(data.uptimeSec || 0);
-      document.getElementById('sys-third-sub').textContent = `Load ${data.loadAvg1m}`;
-    }
-
-    const topProcsEl = document.getElementById('sys-top-procs');
-    if (topProcsEl) {
-      if (Array.isArray(data.topProcesses) && data.topProcesses.length > 0) {
-        const list = data.topProcesses.map((p) => `${p.name} ${p.cpu}%`).join(' · ');
-        topProcsEl.textContent = `TOP CPU: ${list}`;
-      } else {
-        topProcsEl.textContent = 'TOP CPU: System idle';
-      }
-    }
 
     // Status dot color
     pillDot.classList.remove('warn', 'alert');
-    if (cpu >= 85 || ram >= 90) {
+    if (cpu >= 85 || ram >= 90 || (data.orca?.summary?.escalatedCount || 0) > 0) {
       pillDot.classList.add('alert');
     } else if (cpu >= 65 || ram >= 78) {
       pillDot.classList.add('warn');
     }
 
-    // Sparkline history
+    // History buffer
     state.cpuHistory.push(data.cpuPercent);
     state.ramHistory.push(data.memPercent);
     if (state.cpuHistory.length > 30) state.cpuHistory.shift();
     if (state.ramHistory.length > 30) state.ramHistory.shift();
-    renderSparkline(document.getElementById('cpu-spark-line'), state.cpuHistory);
-    renderSparkline(document.getElementById('ram-spark-line'), state.ramHistory);
+
+    // Update SYS tab DOM only when SYS tab is visible (saves layout/paint CPU!)
+    if (state.hudOpen && state.activeTab === 'sys') {
+      document.getElementById('sys-cpu-val').textContent = `${data.cpuPercent.toFixed(1)}%`;
+      document.getElementById('sys-cores').textContent = `(${data.cpuCores} cores)`;
+      document.getElementById('bar-cpu').style.width = `${Math.min(100, data.cpuPercent)}%`;
+
+      document.getElementById('sys-ram-val').textContent = `${data.memPercent.toFixed(1)}%`;
+      document.getElementById('sys-ram-detail').textContent = `${data.memUsedGb} / ${data.memTotalGb} GB`;
+      document.getElementById('bar-ram').style.width = `${Math.min(100, data.memPercent)}%`;
+
+      if (typeof data.diskPercent === 'number') {
+        document.getElementById('sys-disk-val').textContent = `${data.diskPercent.toFixed(0)}%`;
+        document.getElementById('sys-disk-detail').textContent = `${data.diskUsedGb}/${data.diskTotalGb} GB`;
+      }
+
+      document.getElementById('sys-net-down').textContent = `↓ ${formatRate(data.netRxSec)}`;
+      document.getElementById('sys-net-up').textContent = `↑ ${formatRate(data.netTxSec)}`;
+
+      if (data.hasBattery && typeof data.batteryPercent === 'number') {
+        document.getElementById('sys-third-label').textContent = 'BATTERY';
+        document.getElementById('sys-third-val').textContent = `${data.batteryPercent}%`;
+        document.getElementById('sys-third-sub').textContent = data.batteryCharging ? 'Charging ⚡' : 'On Battery';
+      } else {
+        document.getElementById('sys-third-label').textContent = 'UPTIME';
+        document.getElementById('sys-third-val').textContent = formatUptime(data.uptimeSec || 0);
+        document.getElementById('sys-third-sub').textContent = `Load ${data.loadAvg1m}`;
+      }
+
+      const topProcsEl = document.getElementById('sys-top-procs');
+      if (topProcsEl) {
+        if (Array.isArray(data.topProcesses) && data.topProcesses.length > 0) {
+          const list = data.topProcesses.map((p) => `${p.name} ${p.cpu}%`).join(' · ');
+          topProcsEl.textContent = `TOP CPU: ${list}`;
+        } else {
+          topProcsEl.textContent = 'TOP CPU: System idle';
+        }
+      }
+
+      const helperEl = document.getElementById('sys-helper-stats');
+      if (helperEl && data.helperStats) {
+        const modeTag = state.ecoActive
+          ? state.powerMode === 'eco'
+            ? 'ECO'
+            : 'AI YIELD'
+          : 'STD';
+        helperEl.textContent = `HELPER: ${data.helperStats.cpuPercent.toFixed(1)}% CPU · ${data.helperStats.ramMb} MB RAM · ${modeTag}`;
+      }
+
+      renderSparkline(document.getElementById('cpu-spark-line'), state.cpuHistory);
+      renderSparkline(document.getElementById('ram-spark-line'), state.ramHistory);
+    }
+
+    // Update Orca Sub-Agents & Orca Tasks
+    if (data.orca) {
+      renderOrcaAgents(data.orca);
+      renderOrcaTasks(data.orca);
+    }
+
     state.lastTelemetry = data;
 
-    // Per-Gundam Auto-Reaction to Idle, CPU %, RAM %, and Battery
+    // Per-Gundam Auto-Reaction
     const autoStatusEl = document.getElementById('auto-react-status');
     const now = Date.now();
-    if (cpu >= 25 || ram >= 72) {
+    if (cpu >= 25 || ram >= 72 || (data.orca?.summary?.workingCount || 0) > 0) {
       state.lastActivityAt = now;
     }
 
@@ -540,7 +990,7 @@
         state.autoOverrideMode = reaction.mode;
         gundam.setMode(reaction.mode);
         syncAnimButtons(reaction.mode);
-        if (reaction.quip && now - state.lastAlertAt > 12000) {
+        if (reaction.quip && now - state.lastAlertAt > 15000) {
           state.lastAlertAt = now;
           say(reaction.quip, 3400);
         }
@@ -644,7 +1094,7 @@
     });
   });
 
-  // --- Tactical Tasks / Scratchpad ---
+  // --- Personal Quick Tactical Tasks ---
   let tasks = [];
   try {
     tasks = JSON.parse(localStorage.getItem(STORAGE_KEY_TASKS) || '[]');
@@ -655,7 +1105,7 @@
 
   if (tasks.length === 0) {
     tasks = [
-      { id: 1, text: 'Check system telemetry & CPU load', done: false },
+      { id: 1, text: 'Review local Orca sub-agent queue', done: false },
       { id: 2, text: 'Complete one 25m Focus Mission', done: false },
     ];
   }
@@ -735,7 +1185,7 @@
   async function stepDesktopPatrol(dt) {
     if (!state.patrolMove || !api || dragging) return;
     patrolTickAccum += dt;
-    if (patrolTickAccum < 0.05) return;
+    if (patrolTickAccum < 0.08) return;
     patrolTickAccum = 0;
 
     const [bounds, workArea] = await Promise.all([api.getWindowBounds(), api.getWorkArea()]);
@@ -834,70 +1284,177 @@
     api.onCommand(({ type, payload }) => {
       if (type === 'toggle-hud') {
         toggleHud();
+      } else if (type === 'open-tab' && payload?.tab) {
+        toggleHud(true, payload.tab);
       } else if (type === 'set-animation' && payload?.mode) {
         setAnimationMode(payload.mode, true);
       } else if (type === 'set-unit' && payload?.unitId) {
         setUnit(payload.unitId, true);
       } else if (type === 'sync-auto-launch') {
         chkAutoLaunch.checked = Boolean(payload?.enabled);
+      } else if (type === 'sync-power-mode' && payload?.powerMode) {
+        syncPowerButtons(payload.powerMode);
       } else if (type === 'set-ghost-lock') {
         state.ghostLocked = Boolean(payload?.locked);
         say(state.ghostLocked ? 'Click-through Ghost Mode locked.' : 'Interactive control restored.');
       }
     });
   } else {
-    // Standalone browser preview fallback for testing/screenshots
+    // Standalone browser preview fallback
     const pushMock = () => {
       handleTelemetry({
         platform: 'Preview',
         uptimeSec: 18420,
         cpuCores: 10,
-        cpuPercent: 18 + Math.random() * 24,
-        memPercent: 48 + Math.random() * 8,
-        memUsedGb: 8.2,
-        memTotalGb: 16.0,
+        cpuPercent: 28 + Math.random() * 16,
+        memPercent: 62 + Math.random() * 6,
+        memUsedGb: 19.8,
+        memTotalGb: 32.0,
         diskPercent: 54,
         diskUsedGb: 268,
         diskTotalGb: 500,
-        netRxSec: 142000 + Math.random() * 80000,
-        netTxSec: 28000 + Math.random() * 15000,
-        hasBattery: true,
-        batteryPercent: 84,
-        batteryCharging: true,
-        loadAvg1m: 1.42,
+        netRxSec: 142000,
+        netTxSec: 28000,
+        hasBattery: false,
+        loadAvg1m: 1.82,
+        helperStats: { cpuPercent: 0.7, ramMb: 74 },
+        powerMode: state.powerMode,
+        ecoActive: state.powerMode !== 'standard',
+        orca: {
+          workspaceName: 'orca-agent',
+          workspacePath: '/workspace/orca-agent',
+          ollamaOnline: true,
+          litellmOnline: true,
+          mcpOnline: true,
+          summary: {
+            workingCount: 1,
+            loadedCount: 1,
+            totalAgents: 2,
+            loadedModelsCount: 1,
+            aiCpuPercent: 44.2,
+            aiRamGb: 21.5,
+            unifiedMemoryGb: 32,
+            safePeakGb: 27.5,
+            escalatedCount: 0,
+            aiProcessingActive: true,
+          },
+          agents: [
+            {
+              id: 'orca-coder',
+              name: 'orca-coder',
+              role: 'coder',
+              status: 'working',
+              model: 'qwen3.6:35b-a3b',
+              route: 'orca-local-coder',
+              cpuPercent: 44.2,
+              ramMb: 22016,
+              currentTaskId: 'T-001',
+              activeTools: ['delegate_local', 'worktree_exec:test'],
+              allowedTools: ['repo_map', 'task_queue', 'worktree_exec', 'diff_summary'],
+            },
+            {
+              id: 'orca-verifier',
+              name: 'orca-verifier',
+              role: 'verifier',
+              status: 'idle',
+              model: 'gemma4:12b',
+              route: 'orca-local-verifier',
+              cpuPercent: 0,
+              ramMb: 0,
+              currentTaskId: null,
+              activeTools: [],
+              allowedTools: ['diff_summary', 'worktree_exec', 'task_queue', 'trace_log'],
+            },
+          ],
+          tasks: {
+            counts: { backlog: 1, 'in-progress': 1, reviews: 0, escalations: 0, done: 1 },
+            total: 3,
+            done: 1,
+            active: 1,
+            escalated: 0,
+            overallProgressPercent: 48,
+            items: [
+              { id: 'T-001', title: 'Verify local coder and verifier pipeline', stage: 'in-progress', progressPercent: 45, hasWorktree: true, assignedRole: 'orca-coder', attempts: 1, checklistDone: 0, checklistTotal: 0 },
+              { id: 'T-002', title: 'Add smoke suite cases', stage: 'backlog', progressPercent: 0, hasWorktree: false, assignedRole: null, attempts: 0, checklistDone: 0, checklistTotal: 0 },
+              { id: 'T-000', title: 'Bootstrap Orca workspace', stage: 'done', progressPercent: 100, hasWorktree: false, assignedRole: null, attempts: 1, checklistDone: 2, checklistTotal: 2 },
+            ],
+          },
+        },
       });
     };
     pushMock();
-    setInterval(pushMock, 1500);
+    setInterval(pushMock, 2500);
   }
 
-  // --- Adaptive Low-Power Animation Loop (60 FPS active / 30 FPS idle / 15 FPS sleep) ---
+  // --- True Low-CPU Adaptive Render Scheduler (yields CPU/GPU to local AI!) ---
   let lastFrameTs = performance.now();
-  let lastRenderTs = performance.now();
-  function frame(ts) {
-    requestAnimationFrame(frame);
+  let frameTimerId = null;
+  let rafId = null;
+
+  function computeTargetFps() {
+    if (state.ecoActive) {
+      if (dragging) return 24;
+      if (gundam.mode === 'sleep') return 3;
+      if (gundam.mode === 'idle') return 6;
+      return 12;
+    }
+    if (state.powerMode === 'standard') {
+      if (dragging || (gundam.mode !== 'idle' && gundam.mode !== 'sleep')) return 50;
+      if (gundam.mode === 'sleep') return 10;
+      return 24;
+    }
+    // Default AI Yield (when AI is currently idle)
+    if (dragging) return 45;
+    if (gundam.mode === 'sleep') return 6;
+    if (gundam.mode === 'idle') return 18;
+    return 30;
+  }
+
+  function scheduleNextFrame() {
     if (document.hidden) return;
+    const fps = computeTargetFps();
+    const delayMs = Math.max(16, Math.round(1000 / fps));
+    if (fps >= 30) {
+      rafId = requestAnimationFrame(renderTick);
+    } else {
+      // Sleep timer avoids waking Chromium's compositor 60 times/second when idle or yielding to AI!
+      frameTimerId = setTimeout(() => {
+        rafId = requestAnimationFrame(renderTick);
+      }, delayMs);
+    }
+  }
 
-    const targetFps =
-      dragging || (gundam.mode !== 'idle' && gundam.mode !== 'sleep')
-        ? 60
-        : gundam.mode === 'sleep'
-          ? 15
-          : 30;
-    const minInterval = 1000 / targetFps;
-    if (ts - lastRenderTs < minInterval - 1) return;
-
+  function renderTick(ts) {
+    rafId = null;
+    if (document.hidden) return;
     const dt = (ts - lastFrameTs) / 1000;
     lastFrameTs = ts;
-    lastRenderTs = ts;
     gundam.update(dt);
     gundam.render();
     stepDesktopPatrol(dt);
+    scheduleNextFrame();
   }
-  requestAnimationFrame(frame);
+
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      if (frameTimerId) {
+        clearTimeout(frameTimerId);
+        frameTimerId = null;
+      }
+      if (rafId) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+    } else {
+      lastFrameTs = performance.now();
+      scheduleNextFrame();
+    }
+  });
+
+  scheduleNextFrame();
 
   // Welcome greeting
   setTimeout(() => {
-    say('ZGMF-X20A Strike Freedom online. Ready to assist!', 3800);
+    say('ZGMF-X20A Strike Freedom online. Ready to assist!', 3600);
   }, 600);
 })();

@@ -58,12 +58,13 @@ Download the latest prebuilt installer directly from **GitHub Releases**:
 - **Custom Drop-In Characters (`+ Custom Folder`)**: Drop any transparent `.png` or `.webp` sprite into `~/.config/gundam-desktop-helper/custom-units/` (macOS/Linux) or `%APPDATA%\gundam-desktop-helper\custom-units\` (Windows) and click **Reload**!
 
 ## Desktop Helper Features
-- **Live System Telemetry (`SYS`)**: CPU %, cores, RAM % & GB, 30-sample dual sparkline, Disk %, Network `↓/↑`, Battery % (or Uptime/Load), and **Top 3 CPU Processes**.
-- **Adaptive Low-Power Engine**: Automatically scales rendering to `60 FPS` (active), `30 FPS` (idle), `15 FPS` (standby), and pauses when hidden.
+- **Orca-Agent Local AI Monitor (`ORCA`)**: Auto-detects local [orca-agent](https://github.com/yogacheung/orca-agent) workspaces (`config/local.yaml`, `agents/*.md`, `config/toolbox*.yaml`), live Ollama `/api/ps` models, LiteLLM & MCP status, how many local sub-agents (`orca-coder`, `orca-verifier`, runners) are working, each sub-agent's **CPU % / RAM**, **active model** (e.g. `qwen3.6:35b-a3b`, `gemma4:12b`), and **tools in use** (`delegate_local`, `worktree_exec`, `diff_summary`, `repo_map`, `task_queue`, `trace_log`).
+- **Orca Task Queue & Progress (`TASKS`)**: Tracks `ops/` stages (`backlog`, `in-progress`, `reviews`, `escalations`, `done`), `.worktrees/`, acceptance criteria checklist progress, and overall sprint completion alongside Quick Tactical Notes.
+- **AI Yield / Ultra-Low Eco Engine**: Automatically drops Desktop Helper's footprint whenever local AI agents or models are active (`1x` DPR canvas, `6–12 FPS` sleep-timed scheduler, no GPU backdrop blur, lazy sprite loading + texture eviction, V8 96 MB heap cap, HUD-aware polling, and shared single `ps` pass) — with live `HELPER: CPU % · RAM MB` self-telemetry in `SYS`.
+- **Live System Telemetry (`SYS`)**: CPU %, cores, RAM % & GB, 30-sample dual sparkline, Disk %, Network `↓/↑`, Battery % (or Uptime/Load), Top 3 CPU Processes, and Desktop Helper self-footprint.
 - **Pomodoro Mission Timer (`FOCUS`)**: `25m Focus`, `15m Sprint`, `5m Break` with live countdown chip on the floating pill (`⏱ 24:18`), native OS notifications, and celebratory finish.
 - **Optional Synthesized Anime SFX**: Toggle pure Web Audio SFX (`ANIM` tab, muted by default) for beams, sabers, shields, SEED overdrive, Haro chirps, and Pomodoro completion.
-- **Quick Tactical Tasks (`TASKS`)** & **4-Corner Snap Position** in the System Tray.
-- **Selective Click-Through & Global Shortcut**: Empty transparent space passes clicks to apps behind; press **`Ctrl/Cmd + Shift + G`** or double-click the character to toggle the HUD.
+- **4-Corner Snap Position & Selective Click-Through**: Empty transparent space passes clicks to apps behind; press **`Ctrl/Cmd + Shift + G`** or double-click the character to toggle the HUD.
 
 ---
 

@@ -18,6 +18,20 @@ function isTrustedDownloadUrl(rawUrl) {
   }
 }
 
+function isTrustedApiUrl(rawUrl) {
+  try {
+    const u = new URL(String(rawUrl || ''));
+    if (u.protocol !== 'https:') return false;
+    return (
+      u.hostname === 'api.github.com' ||
+      u.hostname === 'github.com' ||
+      u.hostname.endsWith('.githubusercontent.com')
+    );
+  } catch {
+    return false;
+  }
+}
+
 function parseSemver(version) {
   const clean = String(version || '0.0.0').trim().replace(/^v/i, '').split('-')[0];
   const parts = clean.split('.').map((n) => parseInt(n, 10) || 0);
@@ -68,8 +82,16 @@ function matchReleaseAsset(assets, platform = process.platform, arch = process.a
   return downloadable[0] || null;
 }
 
-function fetchJson(url, timeoutMs = 8000) {
+function fetchJson(url, timeoutMs = 8000, maxRedirects = 5) {
   return new Promise((resolve, reject) => {
+    if (maxRedirects <= 0) {
+      reject(new Error('Too many redirects while checking updates'));
+      return;
+    }
+    if (!isTrustedApiUrl(url)) {
+      reject(new Error('Blocked untrusted or non-HTTPS GitHub API URL'));
+      return;
+    }
     const req = https.get(
       url,
       {
@@ -82,13 +104,17 @@ function fetchJson(url, timeoutMs = 8000) {
       (res) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
           res.resume();
-          fetchJson(res.headers.location, timeoutMs).then(resolve, reject);
+          const nextUrl = new URL(res.headers.location, url).toString();
+          fetchJson(nextUrl, timeoutMs, maxRedirects - 1).then(resolve, reject);
           return;
         }
         let body = '';
         res.setEncoding('utf8');
         res.on('data', (chunk) => {
           body += chunk;
+          if (body.length > 1024 * 1024) {
+            req.destroy(new Error('GitHub API response exceeded size limit'));
+          }
         });
         res.on('end', () => {
           if (res.statusCode !== 200) {
@@ -260,6 +286,7 @@ module.exports = {
   compareSemver,
   matchReleaseAsset,
   isTrustedDownloadUrl,
+  isTrustedApiUrl,
   checkForGithubUpdate,
   downloadUpdateFile,
   RELEASES_PAGE_URL,

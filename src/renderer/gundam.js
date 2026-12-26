@@ -229,18 +229,16 @@ class StrikeFreedomRenderer {
     this.modeTime = 0;
     this.time = 0;
     this.scale = 1.0;
+    this.ecoMode = false;
 
-    // Preload all unit sprites + real extracted DRAGOON pod sprites
+    // Lazy sprite cache (only loads sprites for the active unit to minimize RAM/VRAM)
     this.spriteCache = {};
-    this.preloadAllSprites();
-    this.podSprites = {
-      sf: this.loadImage('assets/sprites/dragoon_sf.png'),
-      akatsuki: this.loadImage('assets/sprites/dragoon_akatsuki.png'),
-    };
+    this.podSprites = { sf: null, akatsuki: null };
     this.afterimages = [];
 
     // Cross-fade sprite transition state
     this.currentSpriteSrc = this.resolveSpriteSrc('idle');
+    this.ensureSprite(this.currentSpriteSrc);
     this.prevSpriteSrc = this.currentSpriteSrc;
     this.spriteBlend = 1.0;
 
@@ -279,28 +277,44 @@ class StrikeFreedomRenderer {
     return img;
   }
 
-  preloadAllSprites() {
-    for (const unit of Object.values(UNIT_ROSTER)) {
-      for (const src of Object.values(unit.sprites)) {
-        if (!this.spriteCache[src]) {
-          const img = new Image();
-          img.src = src;
-          this.spriteCache[src] = img;
-        }
+  ensureSprite(src) {
+    if (!src) return null;
+    if (!this.spriteCache[src]) {
+      const img = new Image();
+      img.decoding = 'async';
+      img.src = src;
+      this.spriteCache[src] = img;
+    }
+    return this.spriteCache[src];
+  }
+
+  evictUnusedSprites() {
+    const keep = new Set([this.currentSpriteSrc]);
+    if (this.spriteBlend < 1.0 && this.prevSpriteSrc) {
+      keep.add(this.prevSpriteSrc);
+    }
+    for (const key of Object.keys(this.spriteCache)) {
+      if (!keep.has(key)) {
+        delete this.spriteCache[key];
       }
     }
+  }
+
+  setEcoMode(enabled) {
+    const next = Boolean(enabled);
+    if (this.ecoMode === next) return;
+    this.ecoMode = next;
+    if (next) {
+      if (this.particles.length > 16) this.particles.length = 16;
+      this.afterimages.length = 0;
+      this.evictUnusedSprites();
+    }
+    this.resize();
   }
 
   registerUnit(unitDef) {
     if (!unitDef || !unitDef.id || !unitDef.sprites) return;
     UNIT_ROSTER[unitDef.id] = unitDef;
-    for (const src of Object.values(unitDef.sprites)) {
-      if (src && !this.spriteCache[src]) {
-        const img = new Image();
-        img.src = src;
-        this.spriteCache[src] = img;
-      }
-    }
   }
 
   resolveSpriteSrc(mode) {
@@ -317,15 +331,19 @@ class StrikeFreedomRenderer {
     this.unitId = unitId;
     this.unit = UNIT_ROSTER[unitId];
     const nextSrc = this.resolveSpriteSrc(this.mode);
+    this.ensureSprite(nextSrc);
     if (nextSrc !== this.currentSpriteSrc) {
       this.prevSpriteSrc = this.currentSpriteSrc;
       this.currentSpriteSrc = nextSrc;
       this.spriteBlend = 0.0;
     }
+    this.evictUnusedSprites();
   }
 
   resize() {
-    const dpr = window.devicePixelRatio || 1;
+    const nativeDpr = window.devicePixelRatio || 1;
+    // Cap DPR to 1x in Eco / AI Yield mode (4x fewer pixels on Retina displays)
+    const dpr = this.ecoMode ? 1 : Math.min(nativeDpr, 1.5);
     const rect = this.canvas.getBoundingClientRect();
     const w = Math.max(300, Math.round(rect.width || 460));
     const h = Math.max(240, Math.round(rect.height || 260));
@@ -347,6 +365,7 @@ class StrikeFreedomRenderer {
       if (mode === 'barrel_roll') this.rollAngle = 0;
 
       const nextSrc = this.resolveSpriteSrc(mode);
+      this.ensureSprite(nextSrc);
       if (nextSrc !== this.currentSpriteSrc) {
         this.prevSpriteSrc = this.currentSpriteSrc;
         this.currentSpriteSrc = nextSrc;
@@ -393,17 +412,21 @@ class StrikeFreedomRenderer {
   }
 
   spawnParticle(p) {
-    if (this.particles.length > 100) this.particles.shift();
+    const maxParticles = this.ecoMode ? 16 : 80;
+    if (this.particles.length >= maxParticles) this.particles.shift();
     this.particles.push(p);
   }
 
   update(dt) {
-    const clampedDt = Math.min(dt, 0.05);
+    const clampedDt = Math.min(dt, 0.12);
     this.time += clampedDt;
     this.modeTime += clampedDt;
 
     if (this.spriteBlend < 1.0) {
       this.spriteBlend = Math.min(1.0, this.spriteBlend + clampedDt * 5.2);
+      if (this.spriteBlend >= 1.0) {
+        this.evictUnusedSprites();
+      }
     }
 
     if (this.mode === 'salute') {
@@ -415,13 +438,15 @@ class StrikeFreedomRenderer {
 
     if (this.mode === 'barrel_roll') {
       this.rollAngle += clampedDt * 4.4;
-      // Record Speed Mirage anime afterimage trail!
-      const dashX = Math.sin(this.rollAngle) * 34;
-      const dashY = Math.sin(this.rollAngle * 2) * 14;
-      const dashRot = Math.cos(this.rollAngle) * 0.14;
-      if (this.afterimages.length === 0 || this.time - this.afterimages[this.afterimages.length - 1].t > 0.045) {
-        this.afterimages.push({ x: dashX, y: dashY, rot: dashRot, t: this.time, alpha: 0.45 });
-        if (this.afterimages.length > 4) this.afterimages.shift();
+      // Record Speed Mirage anime afterimage trail (skipped in Eco mode)
+      if (!this.ecoMode) {
+        const dashX = Math.sin(this.rollAngle) * 34;
+        const dashY = Math.sin(this.rollAngle * 2) * 14;
+        const dashRot = Math.cos(this.rollAngle) * 0.14;
+        if (this.afterimages.length === 0 || this.time - this.afterimages[this.afterimages.length - 1].t > 0.045) {
+          this.afterimages.push({ x: dashX, y: dashY, rot: dashRot, t: this.time, alpha: 0.45 });
+          if (this.afterimages.length > 4) this.afterimages.shift();
+        }
       }
     } else {
       this.rollAngle = lerp(this.rollAngle, 0, 1 - Math.exp(-clampedDt * 8));
@@ -527,7 +552,7 @@ class StrikeFreedomRenderer {
           size: 2.2 + Math.random() * 2.8,
         });
       }
-    } else if (this.mode !== 'idle' || Math.random() < 0.35) {
+    } else if (!this.ecoMode && (this.mode !== 'idle' || Math.random() < 0.35)) {
       const sparkRate =
         this.mode === 'full_burst' || this.mode === 'barrel_roll'
           ? 24
@@ -561,7 +586,7 @@ class StrikeFreedomRenderer {
   }
 
   drawSpriteFit(ctx, src, alpha, targetHeight) {
-    const img = this.spriteCache[src];
+    const img = this.ensureSprite(src);
     if (!img || !img.complete || img.naturalWidth === 0) return;
     const aspect = img.naturalWidth / img.naturalHeight;
     let drawH = targetHeight;
@@ -575,7 +600,7 @@ class StrikeFreedomRenderer {
     ctx.save();
     ctx.globalAlpha = alpha;
     ctx.imageSmoothingEnabled = true;
-    ctx.imageSmoothingQuality = 'high';
+    ctx.imageSmoothingQuality = this.ecoMode ? 'medium' : 'high';
     ctx.drawImage(img, -drawW * 0.5, -drawH * 0.5, drawW, drawH);
     ctx.restore();
   }
@@ -1291,10 +1316,16 @@ class StrikeFreedomRenderer {
         ctx.arc(3, -1, 1.8, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        const spriteImg = this.unitId === 'akatsuki' ? this.podSprites.akatsuki : this.podSprites.sf;
+        const podKey = this.unitId === 'akatsuki' ? 'akatsuki' : 'sf';
+        if (!this.podSprites[podKey]) {
+          this.podSprites[podKey] = this.loadImage(
+            podKey === 'akatsuki' ? 'assets/sprites/dragoon_akatsuki.png' : 'assets/sprites/dragoon_sf.png'
+          );
+        }
+        const spriteImg = this.podSprites[podKey];
         if (spriteImg && spriteImg.complete && spriteImg.naturalWidth > 0) {
           ctx.imageSmoothingEnabled = true;
-          ctx.imageSmoothingQuality = 'high';
+          ctx.imageSmoothingQuality = this.ecoMode ? 'medium' : 'high';
           ctx.drawImage(spriteImg, -26, -11, 52, 22);
         }
         // Subtle glowing emitter point at nose tip

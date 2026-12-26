@@ -24,12 +24,14 @@
       </div>
 
       <!-- Compact Floating Telemetry Pill -->
-      <div id="status-pill" class="status-pill interactive-zone" title="Drag Gundam to move • Click unit code to switch • Click HUD to expand">
+      <div id="status-pill" class="status-pill interactive-zone" title="Drag companion to move • Click unit code to switch • Click AI or HUD to expand">
         <span class="pill-dot" id="pill-status-dot"></span>
         <button id="btn-cycle-unit" class="pill-id-btn" title="Switch Mobile Suit">X20A</button>
         <span class="pill-sep">|</span>
         <span class="pill-metric">CPU <strong id="pill-cpu">--%</strong></span>
         <span class="pill-metric">RAM <strong id="pill-ram">--%</strong></span>
+        <button id="btn-pill-orca" class="pill-orca-btn hidden" title="Local Orca Sub-Agents (Click to monitor)">AI <strong id="pill-orca-count">0</strong></button>
+        <span id="pill-eco-badge" class="pill-eco hidden" title="AI Yield / Eco Mode active — saving CPU & RAM for local models">ECO</span>
         <span id="pill-focus-timer" class="pill-timer hidden" title="Active Focus Mission">⏱ 25:00</span>
         <button id="btn-quick-burst" class="pill-btn gold" title="HiMAT Full Burst">⚡</button>
         <button id="btn-toggle-hud" class="pill-btn" title="Toggle Tactical HUD (Ctrl/Cmd+Shift+G)">HUD</button>
@@ -40,10 +42,11 @@
         <header class="hud-header">
           <div class="hud-tabs" role="tablist">
             <button class="hud-tab active" data-tab="sys" role="tab" aria-selected="true">SYS</button>
+            <button class="hud-tab" data-tab="orca" role="tab" aria-selected="false">ORCA</button>
+            <button class="hud-tab" data-tab="tasks" role="tab" aria-selected="false">TASKS</button>
             <button class="hud-tab" data-tab="units" role="tab" aria-selected="false">UNITS</button>
             <button class="hud-tab" data-tab="anim" role="tab" aria-selected="false">ANIM</button>
             <button class="hud-tab" data-tab="focus" role="tab" aria-selected="false">FOCUS</button>
-            <button class="hud-tab" data-tab="tasks" role="tab" aria-selected="false">TASKS</button>
           </div>
           <div class="hud-meta">
             <button id="btn-check-update" class="update-btn" title="Check GitHub for updates">v...</button>
@@ -52,7 +55,79 @@
           </div>
         </header>
 
-        <!-- TAB 1: SYSTEM TELEMETRY -->
+        <!-- TAB 1: ORCA LOCAL SUB-AGENTS MONITOR -->
+        <div class="hud-panel" id="panel-orca">
+          <div class="orca-top-bar">
+            <div class="orca-summary-left">
+              <span id="orca-working-badge" class="orca-badge idle">0 WORKING</span>
+              <span id="orca-ai-usage" class="orca-usage">AI 0% CPU · 0.0 GB</span>
+            </div>
+            <div class="orca-summary-right">
+              <button id="btn-orca-workspace" class="secondary-btn tiny" title="Select Orca-Agent workspace folder">📁 Workspace</button>
+              <button id="btn-orca-refresh" class="icon-btn tiny-icon" title="Refresh Orca telemetry">↻</button>
+            </div>
+          </div>
+
+          <div class="orca-budget-row">
+            <div class="orca-budget-head">
+              <span class="orca-services">
+                <i id="dot-ollama" class="svc-dot"></i>Ollama
+                <i id="dot-litellm" class="svc-dot"></i>LiteLLM
+                <i id="dot-mcp" class="svc-dot"></i>MCP
+              </span>
+              <span id="orca-mem-budget-text" class="orca-budget-text">0.0 / 27.5 GB peak</span>
+            </div>
+            <div class="bar-track slim"><div class="bar-fill orca" id="bar-orca-ram"></div></div>
+          </div>
+
+          <div id="orca-agent-list" class="orca-agent-list">
+            <div class="empty-hint">Scanning local Orca sub-agents &amp; models...</div>
+          </div>
+        </div>
+
+        <!-- TAB 2: ORCA TASKS & PROGRESS + QUICK NOTES -->
+        <div class="hud-panel" id="panel-tasks">
+          <div class="tasks-mode-bar">
+            <div class="seg-btns">
+              <button class="seg-btn active" data-task-view="orca">Orca Queue <span id="orca-task-total-chip">0</span></button>
+              <button class="seg-btn" data-task-view="notes">Quick Notes</button>
+            </div>
+            <span id="orca-progress-summary" class="progress-summary">0% (0/0)</span>
+          </div>
+
+          <!-- Orca Git-Native Ops Queue -->
+          <div id="orca-tasks-view" class="tasks-subview active">
+            <div class="bar-track slim"><div class="bar-fill progress" id="bar-orca-progress"></div></div>
+            <div class="stage-chips" id="orca-stage-chips">
+              <button class="stage-chip active" data-stage="all">ALL <b id="cnt-all">0</b></button>
+              <button class="stage-chip wip" data-stage="in-progress">WIP <b id="cnt-wip">0</b></button>
+              <button class="stage-chip rev" data-stage="reviews">REV <b id="cnt-rev">0</b></button>
+              <button class="stage-chip esc" data-stage="escalations">ESC <b id="cnt-esc">0</b></button>
+              <button class="stage-chip bl" data-stage="backlog">BL <b id="cnt-bl">0</b></button>
+              <button class="stage-chip done" data-stage="done">DONE <b id="cnt-done">0</b></button>
+            </div>
+            <div id="orca-task-list" class="orca-task-list">
+              <div class="empty-hint">No Orca ops/ tasks detected yet. Select an Orca workspace in ORCA tab.</div>
+            </div>
+          </div>
+
+          <!-- Personal Quick Tactical Tasks -->
+          <div id="local-tasks-view" class="tasks-subview">
+            <form id="task-form" class="task-form">
+              <input
+                id="task-input"
+                type="text"
+                placeholder="Add tactical objective..."
+                maxlength="80"
+                autocomplete="off"
+              />
+              <button type="submit" class="primary-btn small">Add</button>
+            </form>
+            <ul id="task-list" class="task-list"></ul>
+          </div>
+        </div>
+
+        <!-- TAB 3: SYSTEM TELEMETRY & HELPER FOOTPRINT -->
         <div class="hud-panel active" id="panel-sys">
           <div class="metric-row">
             <div class="metric-head">
@@ -98,10 +173,13 @@
               <small id="sys-third-sub">Nominal</small>
             </div>
           </div>
-          <div id="sys-top-procs" class="top-procs" title="Top CPU processes">TOP CPU: sampling...</div>
+          <div class="sys-footer-row">
+            <div id="sys-top-procs" class="top-procs" title="Top CPU processes">TOP CPU: sampling...</div>
+            <div id="sys-helper-stats" class="helper-stats" title="Desktop Helper own CPU & RAM usage">HELPER: --% · -- MB</div>
+          </div>
         </div>
 
-        <!-- TAB 2: MOBILE SUIT & PILOT ROSTER -->
+        <!-- TAB 4: MOBILE SUIT & PILOT ROSTER -->
         <div class="hud-panel" id="panel-units">
           <div class="unit-grid" id="unit-grid">
             <button class="unit-card active" data-unit="strike_freedom">
@@ -147,12 +225,20 @@
           </div>
         </div>
 
-        <!-- TAB 3: ANIMATIONS & BEHAVIOR -->
+        <!-- TAB 5: ANIMATIONS & POWER / AI YIELD -->
         <div class="hud-panel" id="panel-anim">
           <div class="anim-grid" id="anim-grid"></div>
           <div class="toggle-list">
+            <div class="scale-row">
+              <span>Power / AI Yield Mode</span>
+              <div class="scale-btns">
+                <button class="power-btn active" data-power="auto" title="Automatically lower Helper CPU/RAM whenever local AI is active">AI Yield</button>
+                <button class="power-btn" data-power="eco" title="Always ultra-low CPU & RAM (1x DPR, low FPS, no blur)">Eco</button>
+                <button class="power-btn" data-power="standard" title="Higher FPS & glass blur effects">Std</button>
+              </div>
+            </div>
             <label class="toggle-item">
-              <span>Auto-react (per-unit CPU/RAM/Idle)</span>
+              <span>Auto-react (CPU/RAM/Orca/Idle)</span>
               <input type="checkbox" id="chk-auto-react" checked />
             </label>
             <div class="auto-status-line" id="auto-react-status">Auto: Nominal</div>
@@ -179,7 +265,7 @@
           </div>
         </div>
 
-        <!-- TAB 3: POMODORO MISSION TIMER -->
+        <!-- TAB 6: POMODORO MISSION TIMER -->
         <div class="hud-panel" id="panel-focus">
           <div class="focus-display">
             <span class="focus-phase" id="focus-phase-label">TACTICAL FOCUS MISSION</span>
@@ -194,21 +280,6 @@
             <button id="btn-focus-start" class="primary-btn">Launch Mission</button>
             <button id="btn-focus-reset" class="secondary-btn">Reset</button>
           </div>
-        </div>
-
-        <!-- TAB 4: QUICK TACTICAL TASKS -->
-        <div class="hud-panel" id="panel-tasks">
-          <form id="task-form" class="task-form">
-            <input
-              id="task-input"
-              type="text"
-              placeholder="Add tactical objective..."
-              maxlength="80"
-              autocomplete="off"
-            />
-            <button type="submit" class="primary-btn small">Add</button>
-          </form>
-          <ul id="task-list" class="task-list"></ul>
         </div>
       </section>
     </div>

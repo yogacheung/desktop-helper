@@ -33,14 +33,15 @@ function setAutoLaunchEnabled(app, enabled) {
   if (process.platform === 'linux') {
     const filePath = getLinuxAutostartPath();
     if (want) {
-      const execPath = process.env.APPIMAGE || process.execPath;
+      const rawExecPath = String(process.env.APPIMAGE || process.execPath || '');
+      const safeExecPath = rawExecPath.replace(/[\r\n]/g, '').replace(/\\/g, '\\\\').replace(/"/g, '\\"');
       const desktopEntry = [
         '[Desktop Entry]',
         'Type=Application',
         'Version=1.0',
         'Name=Gundam Desktop Helper',
         'Comment=Cross-platform Gundam desktop companion and system monitor',
-        `Exec="${execPath}"`,
+        `Exec="${safeExecPath}"`,
         'Terminal=false',
         'X-GNOME-Autostart-enabled=true',
         '',

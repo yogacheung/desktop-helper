@@ -8,6 +8,9 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
   moveWindow: (x, y) => {
     ipcRenderer.send('window:move', { x: Math.round(x), y: Math.round(y) });
   },
+  setHudState: (hudOpen, activeTab) => {
+    ipcRenderer.send('window:set-hud-state', { hudOpen: Boolean(hudOpen), activeTab: String(activeTab || 'orca') });
+  },
   getWindowBounds: () => ipcRenderer.invoke('window:get-bounds'),
   getWorkArea: () => ipcRenderer.invoke('screen:get-work-area'),
   resetPosition: () => ipcRenderer.send('window:reset-position'),
@@ -22,6 +25,11 @@ contextBridge.exposeInMainWorld('strikeFreedomAPI', {
   getCustomUnits: () => ipcRenderer.invoke('app:get-custom-units'),
   openCustomUnitsFolder: () => ipcRenderer.invoke('app:open-custom-units-folder'),
   notifyUnitChanged: (unitId) => ipcRenderer.send('app:unit-changed', String(unitId || 'strike_freedom')),
+  selectOrcaWorkspace: () => ipcRenderer.invoke('orca:select-workspace'),
+  openOrcaWorkspace: () => ipcRenderer.invoke('orca:open-workspace'),
+  refreshOrcaNow: () => ipcRenderer.invoke('orca:refresh'),
+  getPowerMode: () => ipcRenderer.invoke('power:get-mode'),
+  setPowerMode: (mode) => ipcRenderer.invoke('power:set-mode', String(mode || 'auto')),
   notify: (title, body) => ipcRenderer.send('app:notify', { title, body }),
   quit: () => ipcRenderer.send('app:quit'),
   onTelemetry: (callback) => {

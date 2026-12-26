@@ -323,6 +323,31 @@ function resolveUnitReaction(unitId, telemetry, idleSec = 0) {
       typeof telemetry?.batteryPercent === 'number' &&
       telemetry.batteryPercent <= 18
   );
+
+  // Orca-Agent local sub-agent awareness (preserves all standard CPU/RAM/Idle behavior when absent)
+  const orcaSummary = telemetry?.orca?.summary;
+  if (orcaSummary) {
+    if (orcaSummary.escalatedCount > 0 && cpu < 85) {
+      return {
+        mode: 'beam_shield',
+        reason: `Orca escalation (${orcaSummary.escalatedCount})`,
+        quip: `Orca alert: ${orcaSummary.escalatedCount} task escalated to Architect!`,
+      };
+    }
+    if (orcaSummary.workingCount > 0 && cpu < 42 && ram < 78 && !lowBattery) {
+      const workingAgent = (telemetry.orca.agents || []).find((a) => a.status === 'working');
+      const modelLabel = workingAgent?.model ? ` on ${workingAgent.model}` : '';
+      const mode = unitId === 'lacus' ? 'dragoon_orbit' : unitId === 'infinite_justice' ? 'patrol' : 'radar_scan';
+      return {
+        mode,
+        reason: `Orca active (${orcaSummary.workingCount} agent${orcaSummary.workingCount > 1 ? 's' : ''})`,
+        quip: workingAgent
+          ? `${workingAgent.name}${modelLabel} working locally — Yielding resources!`
+          : `${orcaSummary.workingCount} local Orca agent(s) active!`,
+      };
+    }
+  }
+
   return profile.resolve(cpu, ram, idleSec, lowBattery);
 }
 

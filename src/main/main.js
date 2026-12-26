@@ -10,15 +10,21 @@ const {
   globalShortcut,
   shell,
   dialog,
+  session,
 } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const { SystemMonitor } = require('./systemMonitor');
+const { OrcaMonitor } = require('./orcaMonitor');
 const { createStrikeFreedomTrayPng } = require('./trayIcon');
 const { getAutoLaunchEnabled, setAutoLaunchEnabled } = require('./autoLaunch');
 const { checkForGithubUpdate, downloadUpdateFile } = require('./updater');
 const { getCharacterCatalog } = require('../shared/characterCatalog');
 const { loadCustomUnits, ensureCustomUnitsDir } = require('./customUnits');
+
+// Keep Electron memory footprint lean so local AI models retain maximum unified RAM & CPU
+app.commandLine.appendSwitch('js-flags', '--max-old-space-size=96');
+app.commandLine.appendSwitch('disable-http-cache');
 
 // Linux transparency fix: ensure ARGB visuals are enabled before app ready
 if (process.platform === 'linux') {
@@ -26,7 +32,17 @@ if (process.platform === 'linux') {
 }
 
 const WINDOW_WIDTH = 460;
-const WINDOW_HEIGHT = 540;
+const WINDOW_HEIGHT = 556;
+
+const VALID_POWER_MODES = new Set(['auto', 'eco', 'standard']);
+const ALLOWED_INSTALLER_EXTS = new Set(['.dmg', '.zip', '.exe', '.msi', '.appimage', '.deb']);
+
+function isTrustedRepoUrl(url) {
+  return (
+    typeof url === 'string' &&
+    /^https:\/\/github\.com\/yogacheung\/(desktop-helper|orca-agent)(\/|$)/i.test(url)
+  );
+}
 
 let mainWindow = null;
 let tray = null;
@@ -36,31 +52,49 @@ let isClickThroughLocked = false;
 let currentUnitId = 'strike_freedom';
 let latestUpdateResult = null;
 let customUnitsCache = [];
+let hudState = { hudOpen: false, activeTab: 'sys' };
+let powerMode = 'auto'; // 'auto' (AI Yield) | 'eco' (Ultra-Low) | 'standard'
+let lastEcoActive = false;
+let lastOrcaSummaryLabel = 'Mode: Normal CPU / RAM Monitor';
+let samplingInFlight = false;
+
 const systemMonitor = new SystemMonitor();
+let orcaMonitor = null;
 
 function getStateFilePath() {
   return path.join(app.getPath('userData'), 'window-state.json');
 }
 
-function loadWindowPosition() {
+function loadAppState() {
   try {
     const raw = fs.readFileSync(getStateFilePath(), 'utf8');
     const parsed = JSON.parse(raw);
-    if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
-      return { x: parsed.x, y: parsed.y };
-    }
+    return parsed && typeof parsed === 'object' ? parsed : {};
   } catch {
-    // ignore missing or corrupt state file
+    return {};
+  }
+}
+
+function saveAppState(patch) {
+  try {
+    const existing = loadAppState();
+    const merged = { ...existing, ...patch };
+    fs.writeFileSync(getStateFilePath(), JSON.stringify(merged, null, 2), 'utf8');
+  } catch {
+    // ignore write failures
+  }
+}
+
+function loadWindowPosition() {
+  const parsed = loadAppState();
+  if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+    return { x: parsed.x, y: parsed.y };
   }
   return getDefaultPosition();
 }
 
 function saveWindowPosition(x, y) {
-  try {
-    fs.writeFileSync(getStateFilePath(), JSON.stringify({ x, y }, null, 2), 'utf8');
-  } catch {
-    // ignore write failures
-  }
+  saveAppState({ x, y });
 }
 
 function getDefaultPosition() {
@@ -121,12 +155,18 @@ function createMainWindow() {
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
-      backgroundThrottling: false,
+      backgroundThrottling: true,
     },
   });
 
   applyAlwaysOnTop(mainWindow, true);
   mainWindow.setIgnoreMouseEvents(true, { forward: true });
+
+  // Strict Electron navigation & popup hardening
+  mainWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  mainWindow.webContents.on('will-navigate', (event) => {
+    event.preventDefault();
+  });
 
   mainWindow.loadFile(path.join(__dirname, '..', 'renderer', 'index.html'));
 
@@ -138,6 +178,10 @@ function createMainWindow() {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     const [x, y] = mainWindow.getPosition();
     saveWindowPosition(x, y);
+  });
+
+  mainWindow.on('show', () => {
+    scheduleNextSample(150);
   });
 
   mainWindow.on('closed', () => {
@@ -184,6 +228,16 @@ function setActiveUnitFromMain(unitId) {
   }
 }
 
+function setPowerModeFromMain(nextMode) {
+  const normalized = VALID_POWER_MODES.has(nextMode) ? nextMode : 'auto';
+  powerMode = normalized;
+  saveAppState({ powerMode: normalized });
+  if (tray) tray.setContextMenu(buildTrayMenu());
+  sendCommand('sync-power-mode', { powerMode: normalized });
+  scheduleNextSample(120);
+  return normalized;
+}
+
 function buildTrayMenu() {
   const catalog = getActiveCatalog(currentUnitId);
   const customMenuItems =
@@ -206,10 +260,25 @@ function buildTrayMenu() {
       label: catalog.title,
       enabled: false,
     },
+    {
+      label: lastOrcaSummaryLabel,
+      enabled: false,
+    },
     { type: 'separator' },
     {
       label: 'Toggle Tactical HUD  (Ctrl/Cmd+Shift+G)',
       click: () => sendCommand('toggle-hud'),
+    },
+    {
+      label: 'Open Orca Agent Monitor',
+      click: () => {
+        if (mainWindow && !mainWindow.isVisible()) mainWindow.show();
+        sendCommand('open-tab', { tab: 'orca' });
+      },
+    },
+    {
+      label: 'Select Orca Workspace Folder...',
+      click: () => selectOrcaWorkspaceDialog(),
     },
     {
       label: 'Show / Hide Companion',
@@ -223,6 +292,29 @@ function buildTrayMenu() {
       },
     },
     { type: 'separator' },
+    {
+      label: 'Power / AI Yield Mode',
+      submenu: [
+        {
+          label: 'AI Yield (Auto Eco when AI runs)',
+          type: 'radio',
+          checked: powerMode === 'auto',
+          click: () => setPowerModeFromMain('auto'),
+        },
+        {
+          label: 'Ultra-Low Eco (Min CPU & RAM)',
+          type: 'radio',
+          checked: powerMode === 'eco',
+          click: () => setPowerModeFromMain('eco'),
+        },
+        {
+          label: 'Standard (Higher FPS)',
+          type: 'radio',
+          checked: powerMode === 'standard',
+          click: () => setPowerModeFromMain('standard'),
+        },
+      ],
+    },
     {
       label: 'Character / Mobile Suit',
       submenu: [
@@ -354,7 +446,9 @@ function buildTrayMenu() {
             detail: result.error || 'Please check your internet connection.',
             buttons: ['Open GitHub Releases', 'Close'],
           }).then(({ response }) => {
-            if (response === 0) shell.openExternal(result.releaseUrl);
+            if (response === 0 && isTrustedRepoUrl(result.releaseUrl)) {
+              shell.openExternal(result.releaseUrl);
+            }
           });
           return;
         }
@@ -382,7 +476,10 @@ function buildTrayMenu() {
         });
         if (result.hasDirectAsset && response === 0) {
           await performDirectDownload(result.downloadUrl, result.assetName);
-        } else if ((result.hasDirectAsset && response === 1) || (!result.hasDirectAsset && response === 0)) {
+        } else if (
+          ((result.hasDirectAsset && response === 1) || (!result.hasDirectAsset && response === 0)) &&
+          isTrustedRepoUrl(result.releaseUrl)
+        ) {
           shell.openExternal(result.releaseUrl);
         }
       },
@@ -418,21 +515,127 @@ function createTray() {
   });
 }
 
-function startTelemetryLoop() {
-  const pushSample = async () => {
-    if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) return;
-    try {
-      const data = await systemMonitor.sample();
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('telemetry:update', data);
+function getHelperSelfStats() {
+  try {
+    const metrics = app.getAppMetrics();
+    let cpu = 0;
+    let ramKb = 0;
+    for (const m of metrics) {
+      if (m.cpu && typeof m.cpu.percentCPUUsage === 'number') {
+        cpu += m.cpu.percentCPUUsage;
       }
-    } catch {
-      // keep loop alive
+      if (m.memory && typeof m.memory.workingSetSize === 'number') {
+        ramKb += m.memory.workingSetSize;
+      }
     }
-  };
+    return {
+      cpuPercent: Math.round(cpu * 10) / 10,
+      ramMb: Math.round(ramKb / 1024),
+    };
+  } catch {
+    return { cpuPercent: 0, ramMb: Math.round(process.memoryUsage().rss / (1024 * 1024)) };
+  }
+}
 
-  pushSample();
-  monitorTimer = setInterval(pushSample, 1500);
+function computeNextPollMs(ecoActive) {
+  if (hudState.hudOpen) {
+    return ecoActive ? 3500 : 2000;
+  }
+  return ecoActive ? 5000 : 3500;
+}
+
+function scheduleNextSample(delayMs) {
+  if (monitorTimer) {
+    clearTimeout(monitorTimer);
+    monitorTimer = null;
+  }
+  monitorTimer = setTimeout(() => {
+    pushTelemetrySample();
+  }, delayMs);
+}
+
+async function pushTelemetrySample() {
+  if (samplingInFlight) return;
+  if (!mainWindow || mainWindow.isDestroyed() || !mainWindow.isVisible()) {
+    // Pause polling completely while companion window is hidden
+    return;
+  }
+  samplingInFlight = true;
+  try {
+    // Single lightweight native `ps` snapshot shared by OrcaMonitor & SystemMonitor
+    const processes = await orcaMonitor.sampleProcesses();
+    const deepOrca = hudState.hudOpen && (hudState.activeTab === 'orca' || hudState.activeTab === 'tasks');
+    const [sysData, orcaData] = await Promise.all([
+      systemMonitor.sample({
+        hudOpen: hudState.hudOpen,
+        activeTab: hudState.activeTab,
+        ecoMode: lastEcoActive,
+        processes,
+      }),
+      orcaMonitor.sample({ processes, deep: deepOrca }),
+    ]);
+
+    const aiBusy = Boolean(orcaData?.summary?.aiProcessingActive);
+    const highLoad = sysData.cpuPercent >= 75 || sysData.memPercent >= 85;
+    const ecoActive =
+      powerMode === 'eco' || (powerMode === 'auto' && (aiBusy || highLoad));
+    lastEcoActive = ecoActive;
+
+    const helperStats = getHelperSelfStats();
+
+    // Update tray label — clean normal CPU/RAM label when no AI agent is running or connected
+    const nextSummary =
+      orcaData.summary.workingCount > 0
+        ? `Orca: ${orcaData.summary.workingCount} working · ${orcaData.summary.aiRamGb} GB`
+        : orcaData.summary.loadedModelsCount > 0
+          ? `Orca: ${orcaData.summary.loadedModelsCount} model loaded · ${orcaData.summary.aiRamGb} GB`
+          : orcaData.connected && orcaData.workspaceName
+            ? `Orca (${orcaData.workspaceName}): Standby`
+            : 'Mode: Normal CPU / RAM Monitor';
+    if (nextSummary !== lastOrcaSummaryLabel) {
+      lastOrcaSummaryLabel = nextSummary;
+      if (tray) tray.setContextMenu(buildTrayMenu());
+    }
+
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('telemetry:update', {
+        ...sysData,
+        orca: orcaData,
+        helperStats,
+        powerMode,
+        ecoActive,
+      });
+    }
+  } catch {
+    // keep adaptive loop alive
+  } finally {
+    samplingInFlight = false;
+    if (mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()) {
+      scheduleNextSample(computeNextPollMs(lastEcoActive));
+    }
+  }
+}
+
+function startTelemetryLoop() {
+  pushTelemetrySample();
+}
+
+async function selectOrcaWorkspaceDialog() {
+  const result = await dialog.showOpenDialog(mainWindow || undefined, {
+    title: 'Select Orca-Agent Workspace Folder',
+    properties: ['openDirectory'],
+    defaultPath: orcaMonitor?.workspacePath || undefined,
+  });
+  if (result.canceled || !result.filePaths || result.filePaths.length === 0) {
+    return { ok: false, canceled: true, workspacePath: orcaMonitor?.workspacePath || null };
+  }
+  const chosen = result.filePaths[0];
+  if (orcaMonitor.setWorkspacePath(chosen)) {
+    saveAppState({ orcaWorkspacePath: chosen });
+    scheduleNextSample(100);
+    return { ok: true, workspacePath: chosen };
+  }
+  return { ok: false, error: 'Unable to open selected folder.' };
 }
 
 function registerIpc() {
@@ -451,6 +654,18 @@ function registerIpc() {
     if (!win || win.isDestroyed()) return;
     const clamped = clampToDisplays(x, y);
     win.setPosition(clamped.x, clamped.y, false);
+  });
+
+  ipcMain.on('window:set-hud-state', (_event, next) => {
+    const prevOpen = hudState.hudOpen;
+    hudState = {
+      hudOpen: Boolean(next?.hudOpen),
+      activeTab: String(next?.activeTab || 'orca'),
+    };
+    // Trigger an immediate fresh sample when user opens the HUD
+    if (hudState.hudOpen && !prevOpen) {
+      scheduleNextSample(80);
+    }
   });
 
   ipcMain.handle('window:get-bounds', (event) => {
@@ -496,7 +711,7 @@ function registerIpc() {
   });
 
   ipcMain.handle('app:open-external', (_event, url) => {
-    if (typeof url === 'string' && /^https:\/\/github\.com\/yogacheung\/desktop-helper(\/|$)/i.test(url)) {
+    if (isTrustedRepoUrl(url)) {
       return shell.openExternal(url);
     }
     return false;
@@ -513,6 +728,28 @@ function registerIpc() {
     await shell.openPath(dir);
     return dir;
   });
+
+  ipcMain.handle('orca:select-workspace', () => selectOrcaWorkspaceDialog());
+
+  ipcMain.handle('orca:open-workspace', async () => {
+    if (
+      orcaMonitor?.workspacePath &&
+      fs.existsSync(orcaMonitor.workspacePath) &&
+      fs.statSync(orcaMonitor.workspacePath).isDirectory()
+    ) {
+      await shell.openPath(orcaMonitor.workspacePath);
+      return true;
+    }
+    return false;
+  });
+
+  ipcMain.handle('orca:refresh', async () => {
+    scheduleNextSample(30);
+    return orcaMonitor?.lastSnapshot || null;
+  });
+
+  ipcMain.handle('power:get-mode', () => powerMode);
+  ipcMain.handle('power:set-mode', (_event, mode) => setPowerModeFromMain(mode));
 
   ipcMain.on('app:unit-changed', (_event, unitId) => {
     setActiveUnitFromMain(unitId);
@@ -537,7 +774,15 @@ async function performDirectDownload(downloadUrl, assetName) {
     return { ok: false, error: 'Invalid GitHub release download URL' };
   }
   const safeName = path.basename(String(assetName || 'gundam-desktop-helper-update'));
-  const destPath = path.join(app.getPath('downloads'), safeName);
+  const ext = path.extname(safeName).toLowerCase();
+  if (!ALLOWED_INSTALLER_EXTS.has(ext)) {
+    return { ok: false, error: 'Unsupported installer file type' };
+  }
+  const downloadsDir = path.resolve(app.getPath('downloads'));
+  const destPath = path.resolve(downloadsDir, safeName);
+  if (path.dirname(destPath) !== downloadsDir) {
+    return { ok: false, error: 'Invalid destination path' };
+  }
 
   try {
     const res = await downloadUpdateFile(downloadUrl, destPath, (progress) => {
@@ -601,6 +846,20 @@ if (!gotLock) {
     if (process.platform === 'darwin' && app.dock) {
       app.dock.hide();
     }
+    // Deny unexpected browser permission requests (camera, mic, notifications via web, geolocation)
+    if (session?.defaultSession?.setPermissionRequestHandler) {
+      session.defaultSession.setPermissionRequestHandler((_webContents, _permission, callback) => {
+        callback(false);
+      });
+    }
+    const savedState = loadAppState();
+    if (VALID_POWER_MODES.has(savedState.powerMode)) {
+      powerMode = savedState.powerMode;
+    }
+    orcaMonitor = new OrcaMonitor({
+      preferredPaths: savedState.orcaWorkspacePath ? [savedState.orcaWorkspacePath] : [],
+    });
+
     registerIpc();
     createMainWindow();
     createTray();
@@ -617,7 +876,7 @@ if (!gotLock) {
   });
 
   app.on('will-quit', () => {
-    if (monitorTimer) clearInterval(monitorTimer);
+    if (monitorTimer) clearTimeout(monitorTimer);
     globalShortcut.unregisterAll();
   });
 
