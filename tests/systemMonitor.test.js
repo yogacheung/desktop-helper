@@ -76,17 +76,21 @@ test('updater compares semver tags and matches OS/arch GitHub release assets', (
   assert.equal(compareSemver('v1.1.0', '1.0.2'), 1);
   assert.equal(compareSemver('v1.0.2', '1.0.2'), 0);
   assert.equal(compareSemver('v1.0.1', '1.1.0'), -1);
+  assert.equal(compareSemver('1.5.0', '1.5.0-beta.1'), 1);
 
   const sampleAssets = [
-    { name: 'Gundam-Desktop-Helper-1.1.0-arm64.dmg', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.1.0/mac-arm64.dmg' },
-    { name: 'Gundam-Desktop-Helper-1.1.0-arm64.dmg.blockmap', browser_download_url: 'https://example.com/blockmap' },
-    { name: 'Gundam-Desktop-Helper-Setup-1.1.0.exe', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.1.0/win.exe' },
-    { name: 'Gundam-Desktop-Helper-1.1.0.AppImage', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.1.0/linux.AppImage' },
+    { name: 'Gundam.Desktop.Helper-1.4.0-arm64.dmg', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.4.0/mac-arm64.dmg' },
+    { name: 'Gundam.Desktop.Helper-1.4.0-arm64.dmg.blockmap', browser_download_url: 'https://example.com/blockmap' },
+    { name: 'Gundam.Desktop.Helper-1.4.0.dmg', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.4.0/mac-x64.dmg' },
+    { name: 'Gundam.Desktop.Helper.Setup.1.4.0.exe', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.4.0/win.exe' },
+    { name: 'Gundam.Desktop.Helper-1.4.0.AppImage', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.4.0/linux.AppImage' },
+    { name: 'latest-mac.yml', browser_download_url: 'https://github.com/yogacheung/desktop-helper/releases/download/v1.4.0/latest-mac.yml' },
   ];
 
-  assert.equal(matchReleaseAsset(sampleAssets, 'darwin', 'arm64').name, 'Gundam-Desktop-Helper-1.1.0-arm64.dmg');
-  assert.equal(matchReleaseAsset(sampleAssets, 'win32', 'x64').name, 'Gundam-Desktop-Helper-Setup-1.1.0.exe');
-  assert.equal(matchReleaseAsset(sampleAssets, 'linux', 'x64').name, 'Gundam-Desktop-Helper-1.1.0.AppImage');
+  assert.equal(matchReleaseAsset(sampleAssets, 'darwin', 'arm64').name, 'Gundam.Desktop.Helper-1.4.0-arm64.dmg');
+  assert.equal(matchReleaseAsset(sampleAssets, 'darwin', 'x64').name, 'Gundam.Desktop.Helper-1.4.0.dmg');
+  assert.equal(matchReleaseAsset(sampleAssets, 'win32', 'x64').name, 'Gundam.Desktop.Helper.Setup.1.4.0.exe');
+  assert.equal(matchReleaseAsset(sampleAssets, 'linux', 'x64').name, 'Gundam.Desktop.Helper-1.4.0.AppImage');
 });
 
 test('human characters (Kira & Lacus) have distinct reactive animations', () => {

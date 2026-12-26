@@ -51,6 +51,8 @@ let isAlwaysOnTop = true;
 let isClickThroughLocked = false;
 let currentUnitId = 'strike_freedom';
 let latestUpdateResult = null;
+let updateCheckInFlight = null;
+let isDownloadingUpdate = false;
 let customUnitsCache = [];
 let hudState = { hudOpen: false, activeTab: 'sys' };
 let powerMode = 'auto'; // 'auto' (AI Yield) | 'eco' (Ultra-Low) | 'standard'
@@ -438,18 +440,21 @@ function buildTrayMenu() {
           : `Check for Updates (v${app.getVersion()})`,
       click: async () => {
         const result = await runUpdateCheck(false);
+        // Bring hidden-dock macOS app to front so the update dialog never spawns behind other windows
+        if (process.platform === 'darwin') {
+          app.focus({ steal: true });
+        }
         if (!result.ok) {
-          await dialog.showMessageBox({
+          const { response } = await dialog.showMessageBox({
             type: 'warning',
             title: 'Update Check Failed',
             message: 'Unable to check GitHub Releases right now.',
             detail: result.error || 'Please check your internet connection.',
             buttons: ['Open GitHub Releases', 'Close'],
-          }).then(({ response }) => {
-            if (response === 0 && isTrustedRepoUrl(result.releaseUrl)) {
-              shell.openExternal(result.releaseUrl);
-            }
           });
+          if (response === 0 && isTrustedRepoUrl(result.releaseUrl)) {
+            shell.openExternal(result.releaseUrl);
+          }
           return;
         }
         if (!result.hasUpdate) {
@@ -475,7 +480,20 @@ function buildTrayMenu() {
           defaultId: 0,
         });
         if (result.hasDirectAsset && response === 0) {
-          await performDirectDownload(result.downloadUrl, result.assetName);
+          const dl = await performDirectDownload(result.downloadUrl, result.assetName);
+          if (!dl.ok) {
+            if (process.platform === 'darwin') app.focus({ steal: true });
+            const { response: errResp } = await dialog.showMessageBox({
+              type: 'warning',
+              title: 'Update Download Failed',
+              message: 'Could not download the update installer directly.',
+              detail: dl.error || 'Please try downloading from GitHub Releases.',
+              buttons: ['Open GitHub Releases', 'Close'],
+            });
+            if (errResp === 0 && isTrustedRepoUrl(result.releaseUrl)) {
+              shell.openExternal(result.releaseUrl);
+            }
+          }
         } else if (
           ((result.hasDirectAsset && response === 1) || (!result.hasDirectAsset && response === 0)) &&
           isTrustedRepoUrl(result.releaseUrl)
@@ -767,6 +785,9 @@ function registerIpc() {
 }
 
 async function performDirectDownload(downloadUrl, assetName) {
+  if (isDownloadingUpdate) {
+    return { ok: false, error: 'An update download is already in progress.' };
+  }
   if (
     typeof downloadUrl !== 'string' ||
     !/^https:\/\/github\.com\/yogacheung\/desktop-helper\/releases\/download\//i.test(downloadUrl)
@@ -784,6 +805,7 @@ async function performDirectDownload(downloadUrl, assetName) {
     return { ok: false, error: 'Invalid destination path' };
   }
 
+  isDownloadingUpdate = true;
   try {
     const res = await downloadUpdateFile(downloadUrl, destPath, (progress) => {
       if (mainWindow && !mainWindow.isDestroyed()) {
@@ -791,43 +813,59 @@ async function performDirectDownload(downloadUrl, assetName) {
       }
     });
     if (res.ok) {
-      await shell.openPath(destPath);
+      const openErr = await shell.openPath(destPath);
+      if (openErr) {
+        shell.showItemInFolder(destPath);
+      }
       if (Notification.isSupported()) {
         new Notification({
           title: 'Update Downloaded',
-          body: `Saved to Downloads and opened: ${safeName}`,
+          body: openErr
+            ? `Saved to Downloads: ${safeName}`
+            : `Saved to Downloads and opened: ${safeName}`,
         }).show();
       }
     }
     return res;
   } catch (err) {
     return { ok: false, error: err.message || 'Download failed' };
+  } finally {
+    isDownloadingUpdate = false;
   }
 }
 
 async function runUpdateCheck(notifyWhenUpToDate = false) {
-  const result = await checkForGithubUpdate(app.getVersion(), process.platform, process.arch);
-  latestUpdateResult = result;
-  if (tray) tray.setContextMenu(buildTrayMenu());
-  if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('app:update-status', result);
+  if (updateCheckInFlight) return updateCheckInFlight;
+  updateCheckInFlight = (async () => {
+    const result = await checkForGithubUpdate(app.getVersion(), process.platform, process.arch);
+    latestUpdateResult = result;
+    if (tray) tray.setContextMenu(buildTrayMenu());
+    if (mainWindow && !mainWindow.isDestroyed()) {
+      mainWindow.webContents.send('app:update-status', result);
+    }
+    if (result.ok && result.hasUpdate && Notification.isSupported()) {
+      new Notification({
+        title: `Update Available: v${result.latestVersion}`,
+        body: result.assetName
+          ? `Ready for ${process.platform}: ${result.assetName}`
+          : 'Click the update badge in the HUD to download from GitHub.',
+      }).show();
+    } else if (notifyWhenUpToDate && Notification.isSupported()) {
+      new Notification({
+        title: 'Gundam Desktop Helper',
+        body: result.ok
+          ? `You are up to date (v${result.currentVersion}).`
+          : `Update check failed: ${result.error}`,
+      }).show();
+    }
+    return result;
+  })();
+
+  try {
+    return await updateCheckInFlight;
+  } finally {
+    updateCheckInFlight = null;
   }
-  if (result.ok && result.hasUpdate && Notification.isSupported()) {
-    new Notification({
-      title: `Update Available: v${result.latestVersion}`,
-      body: result.assetName
-        ? `Ready for ${process.platform}: ${result.assetName}`
-        : 'Click the update badge in the HUD to download from GitHub.',
-    }).show();
-  } else if (notifyWhenUpToDate && Notification.isSupported()) {
-    new Notification({
-      title: 'Gundam Desktop Helper',
-      body: result.ok
-        ? `You are up to date (v${result.currentVersion}).`
-        : `Update check failed: ${result.error}`,
-    }).show();
-  }
-  return result;
 }
 
 // Single-instance lock for clean cross-platform behavior

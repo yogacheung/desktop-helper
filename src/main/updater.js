@@ -5,6 +5,7 @@ const path = require('node:path');
 const GITHUB_OWNER = 'yogacheung';
 const GITHUB_REPO = 'desktop-helper';
 const LATEST_RELEASE_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
+const LATEST_RELEASE_WEB = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`;
 const TAGS_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/tags?per_page=10`;
 const RELEASES_PAGE_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`;
 
@@ -33,18 +34,27 @@ function isTrustedApiUrl(rawUrl) {
 }
 
 function parseSemver(version) {
-  const clean = String(version || '0.0.0').trim().replace(/^v/i, '').split('-')[0];
-  const parts = clean.split('.').map((n) => parseInt(n, 10) || 0);
-  return [parts[0] || 0, parts[1] || 0, parts[2] || 0];
+  const raw = String(version || '0.0.0').trim().replace(/^v/i, '');
+  const [core, prerelease = ''] = raw.split('-');
+  const parts = core.split('.').map((n) => parseInt(n, 10) || 0);
+  return {
+    major: parts[0] || 0,
+    minor: parts[1] || 0,
+    patch: parts[2] || 0,
+    prerelease,
+  };
 }
 
 function compareSemver(a, b) {
   const pa = parseSemver(a);
   const pb = parseSemver(b);
-  for (let i = 0; i < 3; i += 1) {
-    if (pa[i] > pb[i]) return 1;
-    if (pa[i] < pb[i]) return -1;
+  for (const k of ['major', 'minor', 'patch']) {
+    if (pa[k] > pb[k]) return 1;
+    if (pa[k] < pb[k]) return -1;
   }
+  // Stable release is newer than prerelease of same version (1.5.0 > 1.5.0-beta.1)
+  if (!pa.prerelease && pb.prerelease) return 1;
+  if (pa.prerelease && !pb.prerelease) return -1;
   return 0;
 }
 
@@ -52,15 +62,29 @@ function matchReleaseAsset(assets, platform = process.platform, arch = process.a
   if (!Array.isArray(assets) || assets.length === 0) return null;
 
   const downloadable = assets.filter(
-    (a) => a && typeof a.name === 'string' && typeof a.browser_download_url === 'string' && !a.name.endsWith('.blockmap')
+    (a) =>
+      a &&
+      typeof a.name === 'string' &&
+      typeof a.browser_download_url === 'string' &&
+      !a.name.endsWith('.blockmap') &&
+      !/\.yml$|\.yaml$/i.test(a.name)
   );
 
   if (platform === 'darwin') {
     const dmgs = downloadable.filter((a) => /\.dmg$/i.test(a.name));
-    const archMatch = dmgs.find((a) =>
-      arch === 'arm64' ? /arm64|apple/i.test(a.name) : /x64|intel|amd64/i.test(a.name)
-    );
-    return archMatch || dmgs[0] || downloadable.find((a) => /mac.*\.zip$/i.test(a.name)) || null;
+    const zips = downloadable.filter((a) => /mac.*\.zip$/i.test(a.name));
+    const pickMacArch = (list) => {
+      if (arch === 'arm64') {
+        return list.find((a) => /arm64|aarch64|apple/i.test(a.name)) || null;
+      }
+      // On Intel x64, electron-builder often omits 'x64' from the filename (e.g. App-1.4.0.dmg)
+      return (
+        list.find((a) => /x64|intel|amd64/i.test(a.name)) ||
+        list.find((a) => !/arm64|aarch64|apple/i.test(a.name)) ||
+        null
+      );
+    };
+    return pickMacArch(dmgs) || dmgs[0] || pickMacArch(zips) || zips[0] || null;
   }
 
   if (platform === 'win32') {
@@ -72,11 +96,19 @@ function matchReleaseAsset(assets, platform = process.platform, arch = process.a
   }
 
   if (platform === 'linux') {
-    return (
-      downloadable.find((a) => /\.AppImage$/i.test(a.name)) ||
-      downloadable.find((a) => /\.deb$/i.test(a.name)) ||
-      null
-    );
+    const appImages = downloadable.filter((a) => /\.AppImage$/i.test(a.name));
+    const debs = downloadable.filter((a) => /\.deb$/i.test(a.name));
+    const pickLinuxArch = (list) => {
+      if (arch === 'arm64') {
+        return list.find((a) => /arm64|aarch64/i.test(a.name)) || null;
+      }
+      return (
+        list.find((a) => /x86_64|x64|amd64/i.test(a.name)) ||
+        list.find((a) => !/arm64|aarch64/i.test(a.name)) ||
+        null
+      );
+    };
+    return pickLinuxArch(appImages) || appImages[0] || pickLinuxArch(debs) || debs[0] || null;
   }
 
   return downloadable[0] || null;
@@ -98,6 +130,7 @@ function fetchJson(url, timeoutMs = 8000, maxRedirects = 5) {
         headers: {
           'User-Agent': 'Gundam-Desktop-Helper-Updater',
           Accept: 'application/vnd.github+json',
+          'Cache-Control': 'no-cache',
         },
         timeout: timeoutMs,
       },
@@ -139,6 +172,43 @@ function fetchJson(url, timeoutMs = 8000, maxRedirects = 5) {
   });
 }
 
+/**
+ * Rate-limit-free fallback: GitHub's `/releases/latest` web URL returns a 302
+ * redirect directly to `/releases/tag/vX.Y.Z` without consuming API quota.
+ */
+function fetchLatestTagViaWebRedirect(url = LATEST_RELEASE_WEB, timeoutMs = 8000) {
+  return new Promise((resolve, reject) => {
+    if (!isTrustedApiUrl(url)) {
+      reject(new Error('Blocked untrusted release URL'));
+      return;
+    }
+    const req = https.get(
+      url,
+      {
+        headers: {
+          'User-Agent': 'Gundam-Desktop-Helper-Updater',
+          'Cache-Control': 'no-cache',
+        },
+        timeout: timeoutMs,
+      },
+      (res) => {
+        res.resume();
+        if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
+          const loc = new URL(res.headers.location, url).toString();
+          const match = loc.match(/\/releases\/tag\/([^/?#]+)/i);
+          if (match && match[1]) {
+            resolve({ tag: decodeURIComponent(match[1]), releaseUrl: loc });
+            return;
+          }
+        }
+        reject(new Error(`GitHub releases redirect HTTP ${res.statusCode}`));
+      }
+    );
+    req.on('timeout', () => req.destroy(new Error('Release redirect check timed out')));
+    req.on('error', reject);
+  });
+}
+
 async function checkForGithubUpdate(currentVersion, platform = process.platform, arch = process.arch) {
   try {
     const release = await fetchJson(LATEST_RELEASE_API);
@@ -160,35 +230,56 @@ async function checkForGithubUpdate(currentVersion, platform = process.platform,
       publishedAt: release.published_at || null,
     };
   } catch (err) {
-    // Fallback to GitHub Tags API if no Release object exists yet (HTTP 404)
-    if (err && err.statusCode === 404) {
-      try {
-        const tags = await fetchJson(TAGS_API);
-        if (Array.isArray(tags) && tags.length > 0) {
-          const sorted = tags
-            .map((t) => t.name)
-            .filter((name) => /^v?\d+\.\d+\.\d+/.test(name))
-            .sort((a, b) => compareSemver(b, a));
-          const latestTag = sorted[0] || currentVersion;
-          const hasUpdate = compareSemver(latestTag, currentVersion) > 0;
-          return {
-            ok: true,
-            currentVersion,
-            latestVersion: latestTag.replace(/^v/i, ''),
-            latestTag,
-            hasUpdate,
-            hasDirectAsset: false,
-            releaseName: latestTag,
-            releaseUrl: `${RELEASES_PAGE_URL}/tag/${latestTag}`,
-            downloadUrl: `${RELEASES_PAGE_URL}/tag/${latestTag}`,
-            assetName: null,
-            publishedAt: null,
-          };
+    // Fallback 1: Rate-limit-free GitHub web redirect (/releases/latest -> /releases/tag/vX.Y.Z)
+    try {
+      const redirected = await fetchLatestTagViaWebRedirect();
+      const latestTag = redirected.tag;
+      const hasUpdate = compareSemver(latestTag, currentVersion) > 0;
+      return {
+        ok: true,
+        currentVersion,
+        latestVersion: latestTag.replace(/^v/i, ''),
+        latestTag,
+        hasUpdate,
+        hasDirectAsset: false,
+        releaseName: latestTag,
+        releaseUrl: redirected.releaseUrl,
+        downloadUrl: redirected.releaseUrl,
+        assetName: null,
+        publishedAt: null,
+      };
+    } catch {
+      // Fallback 2: GitHub Tags API (handles repos that have tags but no formal Release yet)
+      if (err && err.statusCode === 404) {
+        try {
+          const tags = await fetchJson(TAGS_API);
+          if (Array.isArray(tags) && tags.length > 0) {
+            const sorted = tags
+              .map((t) => t.name)
+              .filter((name) => /^v?\d+\.\d+\.\d+/.test(name))
+              .sort((a, b) => compareSemver(b, a));
+            const latestTag = sorted[0] || currentVersion;
+            const hasUpdate = compareSemver(latestTag, currentVersion) > 0;
+            return {
+              ok: true,
+              currentVersion,
+              latestVersion: latestTag.replace(/^v/i, ''),
+              latestTag,
+              hasUpdate,
+              hasDirectAsset: false,
+              releaseName: latestTag,
+              releaseUrl: `${RELEASES_PAGE_URL}/tag/${latestTag}`,
+              downloadUrl: `${RELEASES_PAGE_URL}/tag/${latestTag}`,
+              assetName: null,
+              publishedAt: null,
+            };
+          }
+        } catch {
+          // fall through to error return
         }
-      } catch {
-        // fall through to error return
       }
     }
+
     return {
       ok: false,
       currentVersion,
@@ -201,7 +292,8 @@ async function checkForGithubUpdate(currentVersion, platform = process.platform,
 }
 
 /**
- * Downloads a release installer asset directly to destPath (following GitHub 302 redirects).
+ * Downloads a release installer asset directly to destPath (following GitHub 302 redirects)
+ * with complete-transfer verification and automatic `.part` cleanup on failure.
  */
 function downloadUpdateFile(url, destPath, onProgress = () => {}, maxRedirects = 6) {
   return new Promise((resolve, reject) => {
@@ -213,11 +305,33 @@ function downloadUpdateFile(url, destPath, onProgress = () => {}, maxRedirects =
       reject(new Error('Blocked untrusted or non-HTTPS download redirect URL'));
       return;
     }
+
+    let settled = false;
+    const fail = (err, partPath = null, stream = null) => {
+      if (settled) return;
+      settled = true;
+      if (stream) {
+        try {
+          stream.destroy();
+        } catch {
+          // ignore
+        }
+      }
+      if (partPath) {
+        try {
+          fs.unlinkSync(partPath);
+        } catch {
+          // ignore
+        }
+      }
+      reject(err);
+    };
+
     const req = https.get(
       url,
       {
         headers: { 'User-Agent': 'Gundam-Desktop-Helper-Updater' },
-        timeout: 30000,
+        timeout: 45000,
       },
       (res) => {
         if (res.statusCode && res.statusCode >= 300 && res.statusCode < 400 && res.headers.location) {
@@ -228,7 +342,7 @@ function downloadUpdateFile(url, destPath, onProgress = () => {}, maxRedirects =
         }
         if (res.statusCode !== 200) {
           res.resume();
-          reject(new Error(`Download failed with HTTP ${res.statusCode}`));
+          fail(new Error(`Download failed with HTTP ${res.statusCode}`));
           return;
         }
 
@@ -251,33 +365,46 @@ function downloadUpdateFile(url, destPath, onProgress = () => {}, maxRedirects =
           }
         });
 
+        res.on('aborted', () => {
+          fail(new Error('Download connection aborted before completion'), partPath, fileStream);
+        });
+
+        res.on('error', (resErr) => {
+          fail(resErr, partPath, fileStream);
+        });
+
         res.pipe(fileStream);
 
         fileStream.on('finish', () => {
+          if (settled) return;
           fileStream.close(() => {
+            if (settled) return;
+            if (!res.complete || (totalBytes > 0 && downloadedBytes !== totalBytes)) {
+              fail(
+                new Error(`Incomplete download (${downloadedBytes}/${totalBytes || '?'} bytes)`),
+                partPath
+              );
+              return;
+            }
             try {
               fs.renameSync(partPath, destPath);
+              settled = true;
               onProgress({ percent: 100, downloadedBytes, totalBytes: totalBytes || downloadedBytes });
               resolve({ ok: true, filePath: destPath });
             } catch (renameErr) {
-              reject(renameErr);
+              fail(renameErr, partPath);
             }
           });
         });
 
         fileStream.on('error', (streamErr) => {
-          try {
-            fs.unlinkSync(partPath);
-          } catch {
-            // ignore
-          }
-          reject(streamErr);
+          fail(streamErr, partPath);
         });
       }
     );
 
     req.on('timeout', () => req.destroy(new Error('Download timed out')));
-    req.on('error', reject);
+    req.on('error', (reqErr) => fail(reqErr));
   });
 }
 
@@ -287,6 +414,7 @@ module.exports = {
   matchReleaseAsset,
   isTrustedDownloadUrl,
   isTrustedApiUrl,
+  fetchLatestTagViaWebRedirect,
   checkForGithubUpdate,
   downloadUpdateFile,
   RELEASES_PAGE_URL,

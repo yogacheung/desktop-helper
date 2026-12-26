@@ -1211,10 +1211,13 @@
   // --- GitHub Release Update Checker ---
   const btnUpdate = document.getElementById('btn-check-update');
   let latestUpdateInfo = null;
+  let appVersionStr = '';
+  let updateBusy = false;
 
   function applyUpdateStatus(info, announce = false) {
     if (!info || !btnUpdate) return;
     latestUpdateInfo = info;
+    const ver = info.currentVersion || appVersionStr || '';
     if (info.ok && info.hasUpdate) {
       btnUpdate.classList.add('available');
       btnUpdate.textContent = `Update v${info.latestVersion} ↓`;
@@ -1226,45 +1229,62 @@
       }
     } else if (info.ok) {
       btnUpdate.classList.remove('available');
-      btnUpdate.textContent = `v${info.currentVersion} ✓`;
+      btnUpdate.textContent = `v${ver} ✓`;
       btnUpdate.title = 'Up to date with GitHub Releases (click to re-check)';
       if (announce) {
-        say(`Already on latest version (v${info.currentVersion}).`, 2600);
+        say(`Already on latest version (v${ver}).`, 2600);
       }
-    } else if (announce) {
-      say('Could not reach GitHub Releases right now.', 2800);
+    } else {
+      // Always restore button label on error so it never stays stuck on "Checking..."
+      btnUpdate.classList.remove('available');
+      btnUpdate.textContent = ver ? `v${ver} !` : 'Retry ↻';
+      btnUpdate.title = `Update check failed: ${info.error || 'Network error'} (click to retry)`;
+      if (announce) {
+        say(`Update check failed: ${info.error || 'Could not reach GitHub.'}`, 3400);
+      }
     }
   }
 
   if (api && typeof api.getAppVersion === 'function' && btnUpdate) {
     api.getAppVersion().then((v) => {
-      if (v) btnUpdate.textContent = `v${v}`;
+      if (v) {
+        appVersionStr = v;
+        if (!latestUpdateInfo) btnUpdate.textContent = `v${v}`;
+      }
     });
   }
 
   if (btnUpdate) {
     btnUpdate.addEventListener('click', async () => {
-      if (!api) return;
-      if (latestUpdateInfo && latestUpdateInfo.hasUpdate) {
-        if (latestUpdateInfo.hasDirectAsset && typeof api.downloadUpdate === 'function') {
-          btnUpdate.textContent = 'Downloading 0%';
-          say(`Downloading ${latestUpdateInfo.assetName}...`, 4000);
-          const dl = await api.downloadUpdate(latestUpdateInfo.downloadUrl, latestUpdateInfo.assetName);
-          if (dl && dl.ok) {
-            btnUpdate.textContent = 'Downloaded ✓';
-            say('Update downloaded to Downloads & opened!', 4500);
-          } else {
-            btnUpdate.textContent = `Update v${latestUpdateInfo.latestVersion} ↓`;
-            api.openExternalUrl(latestUpdateInfo.releaseUrl);
+      if (!api || updateBusy) return;
+      updateBusy = true;
+      try {
+        if (latestUpdateInfo && latestUpdateInfo.ok && latestUpdateInfo.hasUpdate) {
+          if (latestUpdateInfo.hasDirectAsset && typeof api.downloadUpdate === 'function') {
+            btnUpdate.textContent = 'Downloading 0%';
+            say(`Downloading ${latestUpdateInfo.assetName}...`, 4000);
+            const dl = await api.downloadUpdate(latestUpdateInfo.downloadUrl, latestUpdateInfo.assetName);
+            if (dl && dl.ok) {
+              btnUpdate.textContent = 'Downloaded ✓';
+              say('Update downloaded to Downloads & opened!', 4500);
+            } else {
+              btnUpdate.textContent = `Update v${latestUpdateInfo.latestVersion} ↓`;
+              say(`Direct download failed (${dl?.error || 'error'}) — opening GitHub Releases.`, 3800);
+              api.openExternalUrl(latestUpdateInfo.releaseUrl);
+            }
+            return;
           }
+          api.openExternalUrl(latestUpdateInfo.releaseUrl || latestUpdateInfo.downloadUrl);
           return;
         }
-        api.openExternalUrl(latestUpdateInfo.releaseUrl || latestUpdateInfo.downloadUrl);
-        return;
+        btnUpdate.textContent = 'Checking...';
+        const res = await api.checkForUpdates();
+        applyUpdateStatus(res, true);
+      } catch (err) {
+        applyUpdateStatus({ ok: false, currentVersion: appVersionStr, error: err?.message || 'Check failed' }, true);
+      } finally {
+        updateBusy = false;
       }
-      btnUpdate.textContent = 'Checking...';
-      const res = await api.checkForUpdates();
-      applyUpdateStatus(res, true);
     });
   }
 
