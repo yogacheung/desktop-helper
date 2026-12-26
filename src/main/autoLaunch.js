@@ -2,7 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
 
-const LINUX_AUTOSTART_FILENAME = 'gundam-desktop-helper.desktop';
+const LINUX_AUTOSTART_FILENAME = 'orca-agent.desktop';
+const LEGACY_AUTOSTART_FILENAME = 'gundam-desktop-helper.desktop';
 
 function getLinuxAutostartPath() {
   const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
@@ -39,8 +40,8 @@ function setAutoLaunchEnabled(app, enabled) {
         '[Desktop Entry]',
         'Type=Application',
         'Version=1.0',
-        'Name=Gundam Desktop Helper',
-        'Comment=Cross-platform Gundam desktop companion and system monitor',
+        'Name=Orca Agent',
+        'Comment=Cross-platform Orca Agent desktop companion and local AI/system monitor',
         `Exec="${safeExecPath}"`,
         'Terminal=false',
         'X-GNOME-Autostart-enabled=true',
@@ -48,8 +49,10 @@ function setAutoLaunchEnabled(app, enabled) {
       ].join('\n');
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
       fs.writeFileSync(filePath, desktopEntry, 'utf8');
-    } else if (fs.existsSync(filePath)) {
-      fs.unlinkSync(filePath);
+    } else {
+      if (fs.existsSync(filePath)) fs.unlinkSync(filePath);
+      const legacyPath = path.join(path.dirname(filePath), LEGACY_AUTOSTART_FILENAME);
+      if (fs.existsSync(legacyPath)) fs.unlinkSync(legacyPath);
     }
     return getAutoLaunchEnabled(app);
   }

@@ -225,7 +225,7 @@ function setActiveUnitFromMain(unitId) {
   const cat = getActiveCatalog(unitId);
   currentUnitId = cat.id;
   if (tray) {
-    tray.setToolTip(`Gundam Desktop Helper — ${cat.title}`);
+    tray.setToolTip(`Orca Agent — ${cat.title}`);
     tray.setContextMenu(buildTrayMenu());
   }
 }
@@ -461,7 +461,7 @@ function buildTrayMenu() {
           await dialog.showMessageBox({
             type: 'info',
             title: 'Up to Date',
-            message: `Gundam Desktop Helper v${result.currentVersion} is up to date!`,
+            message: `Orca Agent v${result.currentVersion} is up to date!`,
             buttons: ['OK'],
           });
           return;
@@ -504,7 +504,7 @@ function buildTrayMenu() {
     },
     { type: 'separator' },
     {
-      label: 'Quit Gundam Desktop Helper',
+      label: 'Quit Orca Agent',
       click: () => app.quit(),
     },
   ]);
@@ -524,7 +524,7 @@ function createTray() {
     icon = icon.resize({ width: 32, height: 32, quality: 'best' });
   }
   tray = new Tray(icon);
-  tray.setToolTip('Gundam Desktop Helper — ZGMF-X20A Strike Freedom');
+  tray.setToolTip('Orca Agent — ZGMF-X20A Strike Freedom');
   tray.setContextMenu(buildTrayMenu());
   tray.on('double-click', () => {
     if (!mainWindow) return;
@@ -775,7 +775,7 @@ function registerIpc() {
 
   ipcMain.on('app:notify', (_event, { title, body }) => {
     if (Notification.isSupported()) {
-      new Notification({ title: String(title || 'Strike Freedom'), body: String(body || '') }).show();
+      new Notification({ title: String(title || 'Orca Agent'), body: String(body || '') }).show();
     }
   });
 
@@ -794,7 +794,7 @@ async function performDirectDownload(downloadUrl, assetName) {
   ) {
     return { ok: false, error: 'Invalid GitHub release download URL' };
   }
-  const safeName = path.basename(String(assetName || 'gundam-desktop-helper-update'));
+  const safeName = path.basename(String(assetName || 'orca-agent-update'));
   const ext = path.extname(safeName).toLowerCase();
   if (!ALLOWED_INSTALLER_EXTS.has(ext)) {
     return { ok: false, error: 'Unsupported installer file type' };
@@ -852,7 +852,7 @@ async function runUpdateCheck(notifyWhenUpToDate = false) {
       }).show();
     } else if (notifyWhenUpToDate && Notification.isSupported()) {
       new Notification({
-        title: 'Gundam Desktop Helper',
+        title: 'Orca Agent',
         body: result.ok
           ? `You are up to date (v${result.currentVersion}).`
           : `Update check failed: ${result.error}`,

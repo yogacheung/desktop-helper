@@ -1065,7 +1065,7 @@
         if (sfx && state.sfxEnabled) sfx.play('complete');
         say('Mission complete! Great work, Pilot!', 5000);
         if (api) {
-          api.notify('Strike Freedom Mission Complete', `${focus.label} finished!`);
+          api.notify('Orca Agent Mission Complete', `${focus.label} finished!`);
         }
         setTimeout(() => {
           if (gundam.mode === 'full_burst') setAnimationMode('idle', false);
@@ -1475,6 +1475,6 @@
 
   // Welcome greeting
   setTimeout(() => {
-    say('ZGMF-X20A Strike Freedom online. Ready to assist!', 3600);
+    say('Orca Agent online — ZGMF-X20A Strike Freedom ready!', 3600);
   }, 600);
 })();

@@ -1,6 +1,6 @@
-# Gundam SEED Destiny Desktop Helper
+# Orca Agent
 
-A cross-platform (**macOS Apple Silicon & Intel, Windows, Linux**) transparent floating desktop companion featuring official **Strike Freedom**, **Infinite Justice**, **Destiny**, **Akatsuki**, **Kira Yamato**, and **Lacus Clyne & Pink Haro** — plus a **Custom Character Drop-In Folder**, per-character CPU/RAM/Idle animations, Top 3 CPU process monitor, live Pomodoro pill timer, optional synthesized anime SFX, Start on Login, and direct in-app GitHub Release updates.
+A cross-platform (**macOS Apple Silicon & Intel, Windows, Linux**) transparent floating desktop companion & local AI monitor featuring official **Strike Freedom**, **Infinite Justice**, **Destiny**, **Akatsuki**, **Kira Yamato**, and **Lacus Clyne & Pink Haro** — rebuilt with authentic *Gundam SEED Destiny* battle choreography, live **Orca-Agent** sub-agent/model/tool/task tracking, **AI Yield Eco Mode**, custom drop-in characters, Pomodoro pill timer, optional synthesized anime SFX, Start on Login, and in-app GitHub Release updates.
 
 ---
 
@@ -11,18 +11,18 @@ Download the latest prebuilt installer directly from **GitHub Releases**:
 👉 **[Download Latest Release (macOS / Windows / Linux)](https://github.com/yogacheung/desktop-helper/releases/latest)**
 
 ### macOS (`.dmg` — Apple Silicon & Intel)
-1. Download **`Gundam Desktop Helper-<version>-arm64.dmg`** (Apple Silicon M1–M4) or **`Gundam Desktop Helper-<version>.dmg`** (Intel x64) from [Latest Releases](https://github.com/yogacheung/desktop-helper/releases/latest).
+1. Download **`Orca Agent-<version>-arm64.dmg`** (Apple Silicon M1–M4) or **`Orca Agent-<version>.dmg`** (Intel x64) from [Latest Releases](https://github.com/yogacheung/desktop-helper/releases/latest).
 2. Double-click the `.dmg` file to open the installer window.
-3. Drag **Gundam Desktop Helper** into the **Applications** folder.
-4. Launch **Gundam Desktop Helper** from **Applications** or Spotlight.
+3. Drag **Orca Agent** into the **Applications** folder.
+4. Launch **Orca Agent** from **Applications** or Spotlight.
    - *First launch note (unsigned build):* If macOS says the app cannot be verified, open **System Settings → Privacy & Security → Open Anyway**, or run once in Terminal:
      ```bash
-     xattr -cr "/Applications/Gundam Desktop Helper.app"
+     xattr -cr "/Applications/Orca Agent.app"
      ```
 5. Enable **Start on Login** from the top menu bar tray icon (gold V-fin emblem) or inside the HUD (`ANIM` tab → **Start automatically on login**).
 
 ### Windows (`.exe` or `.msi`)
-1. Download **`Gundam Desktop Helper Setup <version>.exe`** (recommended guided installer) or **`.msi`** from [Latest Releases](https://github.com/yogacheung/desktop-helper/releases/latest).
+1. Download **`Orca Agent Setup <version>.exe`** (recommended guided installer) or **`.msi`** from [Latest Releases](https://github.com/yogacheung/desktop-helper/releases/latest).
 2. Run the downloaded `.exe` or `.msi` installer.
    - *First launch note (unsigned build):* If Windows SmartScreen appears, click **More info → Run anyway**.
 3. Follow the installer wizard (creates Start Menu & Desktop shortcuts and can launch immediately).
@@ -31,14 +31,14 @@ Download the latest prebuilt installer directly from **GitHub Releases**:
 ### Linux (`.AppImage` or `.deb`)
 - **AppImage (universal):**
   ```bash
-  chmod +x Gundam-Desktop-Helper-*.AppImage
-  ./Gundam-Desktop-Helper-*.AppImage
+  chmod +x Orca-Agent-*.AppImage
+  ./Orca-Agent-*.AppImage
   ```
 - **Debian / Ubuntu (`.deb`):**
   ```bash
-  sudo apt install ./Gundam-Desktop-Helper-*.deb
+  sudo apt install ./orca-agent_*.deb
   ```
-- Enable **Start on Login** from the tray icon or HUD (`ANIM` tab) — automatically creates `~/.config/autostart/gundam-desktop-helper.desktop`.
+- Enable **Start on Login** from the tray icon or HUD (`ANIM` tab) — automatically creates `~/.config/autostart/orca-agent.desktop`.
 
 ---
 
@@ -55,7 +55,7 @@ Download the latest prebuilt installer directly from **GitHub Releases**:
 - **ORB-01 Akatsuki Gundam (Oowashi/Shiranui)** (*Mecha*) — Official Sunrise art + Golden Yata-no-Kagami mirror armor & Shiranui DRAGOON turrets.
 - **Kira Yamato** (*Pilot*) — SEED focus aura, telemetry recon, supportive pilot comms.
 - **Lacus Clyne & Pink Haro** (*Pilot*) — Official Sunrise art + floating musical notes (`♪`/`♫`), orbiting Pink Haros, calming harmonic aura.
-- **Custom Drop-In Characters (`+ Custom Folder`)**: Drop any transparent `.png` or `.webp` sprite into `~/.config/gundam-desktop-helper/custom-units/` (macOS/Linux) or `%APPDATA%\gundam-desktop-helper\custom-units\` (Windows) and click **Reload**!
+- **Custom Drop-In Characters (`+ Custom Folder`)**: Drop any transparent `.png` or `.webp` sprite into `~/.config/orca-agent/custom-units/` (macOS/Linux) or `%APPDATA%\orca-agent\custom-units\` (Windows) and click **Reload**!
 
 ## Desktop Helper Features
 - **Orca-Agent Local AI Monitor (`ORCA`)**: Auto-detects local [orca-agent](https://github.com/yogacheung/orca-agent) workspaces (`config/local.yaml`, `agents/*.md`, `config/toolbox*.yaml`), live Ollama `/api/ps` models, LiteLLM & MCP status, how many local sub-agents (`orca-coder`, `orca-verifier`, runners) are working, each sub-agent's **CPU % / RAM**, **active model** (e.g. `qwen3.6:35b-a3b`, `gemma4:12b`), and **tools in use** (`delegate_local`, `worktree_exec`, `diff_summary`, `repo_map`, `task_queue`, `trace_log`).

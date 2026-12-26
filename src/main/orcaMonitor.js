@@ -518,8 +518,24 @@ function readRuntimeStatusFile(workspacePath) {
 }
 
 /**
- * Parse `ps -eo pid=,pcpu=,rss=,comm=,args=` output into lightweight process records.
- * rss is in KB on macOS and Linux.
+ * Extract a clean human-readable process name from a full macOS/Linux command line.
+ */
+function extractProcessName(argsText) {
+  const raw = String(argsText || '').trim();
+  if (!raw) return 'unknown';
+  // macOS .app bundle: /Applications/Foo Bar.app/Contents/MacOS/Foo Bar ...
+  const macAppMatch = raw.match(/\/([^/]+)\.app\/Contents\/MacOS\//);
+  if (macAppMatch && macAppMatch[1]) {
+    return macAppMatch[1].replace(/\s+Helper(?:\s*\([^)]+\))?$/i, '').trim() || macAppMatch[1];
+  }
+  // Standard Unix binary path or command token
+  const firstToken = raw.split(/\s+/)[0];
+  return path.basename(firstToken).replace(/^-/, '') || 'unknown';
+}
+
+/**
+ * Parse `ps -axo pid=,pcpu=,rss=,args=` (or 5-column `pid pcpu rss comm args`) output
+ * into lightweight process records. `rss` is in KB on macOS and Linux.
  */
 function parsePsOutput(stdout) {
   const list = [];
@@ -527,19 +543,19 @@ function parsePsOutput(stdout) {
   for (const line of stdout.split(/\r?\n/)) {
     const trimmed = line.trim();
     if (!trimmed) continue;
-    const match = trimmed.match(/^(\d+)\s+([0-9.]+)\s+(\d+)\s+(\S+)\s*(.*)$/);
+    const match = trimmed.match(/^(\d+)\s+([0-9.]+)\s+(\d+)\s+(.+)$/);
     if (!match) continue;
     const pid = parseInt(match[1], 10);
     const cpu = parseFloat(match[2]) || 0;
     const rssKb = parseInt(match[3], 10) || 0;
-    const comm = path.basename(match[4]);
-    const args = match[5] || comm;
+    const rest = match[4].trim();
+    const comm = extractProcessName(rest);
     list.push({
       pid,
       cpu: Math.round(cpu * 10) / 10,
       ramMb: Math.round((rssKb / 1024) * 10) / 10,
       comm,
-      args,
+      args: rest,
     });
   }
   return list;
@@ -556,8 +572,8 @@ function sampleProcessesNative() {
     }
     execFile(
       'ps',
-      ['-axo', 'pid=,pcpu=,rss=,comm=,args='],
-      { timeout: 1800, maxBuffer: 2 * 1024 * 1024 },
+      ['-axo', 'pid=,pcpu=,rss=,args='],
+      { timeout: 1800, maxBuffer: 4 * 1024 * 1024 },
       (err, stdout) => {
         if (err || !stdout) {
           resolve([]);
@@ -578,10 +594,16 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
   const lower = args.toLowerCase();
   const commLower = String(proc.comm || '').toLowerCase();
 
-  // Skip Desktop Helper's own Electron / Node processes and grep/ps helpers
+  // Skip Orca Agent Desktop's own Electron / Node processes and grep/ps helpers
   if (
+    proc.pid === process.pid ||
     lower.includes('desktop-helper') ||
     lower.includes('strike-freedom') ||
+    lower.includes('orca agent.app') ||
+    lower.includes('orca agent helper') ||
+    lower.includes('orca-agent.exe') ||
+    commLower === 'electron' ||
+    commLower === 'orca agent' ||
     commLower === 'ps' ||
     commLower === 'grep'
   ) {
@@ -727,7 +749,10 @@ function classifyLocalAiProcess(proc, config = DEFAULT_ORCA_CONFIG) {
     };
   }
 
-  if (commLower === 'ollama' && (lower.includes('serve') || lower.trim() === 'ollama')) {
+  if (
+    (commLower === 'ollama' || /\bollama\b/.test(lower)) &&
+    (lower.includes('serve') || lower.trim().endsWith('ollama'))
+  ) {
     return {
       kind: 'daemon',
       role: 'daemon',

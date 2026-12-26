@@ -193,21 +193,25 @@ test('loadWorkspaceConfig and scanTaskQueue read Orca workspace settings, agents
 
 test('parsePsOutput and classifyLocalAiProcess detect local Orca sub-agents, models, and tools', () => {
   const samplePs = [
-    '  101  45.2  524288 python3 python3 -m orca.cli dispatch T-002',
-    '  102  12.5  204800 python3 python3 -m unittest discover -s /repo/.worktrees/T-002/tests',
-    '  103  88.4 22020096 ollama /usr/local/bin/ollama runner --model /models/qwen3.6',
-    '  104   1.2  102400 python3 python3 -m orca.mcp_server --workspace /repo',
-    '  105   0.8   90000 Electron /Applications/Gundam Desktop Helper.app/desktop-helper',
+    '  101  45.2  524288 python3 -m orca.cli dispatch T-002',
+    '  102  12.5  204800 python3 -m unittest discover -s /repo/.worktrees/T-002/tests',
+    '  103  88.4 22020096 /usr/local/bin/ollama runner --model /models/qwen3.6',
+    '  104   1.2  102400 python3 -m orca.mcp_server --workspace /repo',
+    '  105   0.8   90000 /Applications/Orca Agent.app/Contents/MacOS/Orca Agent',
+    '  106   0.5   40000 /Applications/Orca Agent.app/Contents/Frameworks/Orca Agent Helper.app/Contents/MacOS/Orca Agent Helper',
+    '  107  25.4   60336 /System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer -daemon',
   ].join('\n');
 
   const procs = parsePsOutput(samplePs);
-  assert.equal(procs.length, 5);
+  assert.equal(procs.length, 7);
   assert.equal(procs[0].pid, 101);
   assert.equal(procs[0].cpu, 45.2);
   assert.equal(procs[0].ramMb, 512);
+  assert.equal(procs[4].comm, 'Orca Agent');
+  assert.equal(procs[6].comm, 'WindowServer');
 
   const classified = procs.map((p) => classifyLocalAiProcess(p)).filter(Boolean);
-  assert.equal(classified.length, 4); // desktop-helper itself excluded
+  assert.equal(classified.length, 4); // Orca Agent Electron app & WindowServer excluded
   assert.equal(classified[0].id, 'orca-coder');
   assert.equal(classified[0].taskId, 'T-002');
   assert.ok(classified[0].activeTools.includes('delegate_local'));

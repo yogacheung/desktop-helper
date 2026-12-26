@@ -436,16 +436,18 @@ class StrikeFreedomRenderer {
       }
     }
 
-    if (this.mode === 'barrel_roll') {
-      this.rollAngle += clampedDt * 4.4;
-      // Record Speed Mirage anime afterimage trail (skipped in Eco mode)
+    if (this.mode === 'barrel_roll' || (this.unitId === 'destiny' && this.mode === 'patrol')) {
+      this.rollAngle += clampedDt * (this.mode === 'barrel_roll' ? 4.6 : 2.6);
+      // Record Speed Mirage / Destiny Mirage Colloid optical afterimage trail (skipped in Eco mode)
       if (!this.ecoMode) {
-        const dashX = Math.sin(this.rollAngle) * 34;
-        const dashY = Math.sin(this.rollAngle * 2) * 14;
-        const dashRot = Math.cos(this.rollAngle) * 0.14;
-        if (this.afterimages.length === 0 || this.time - this.afterimages[this.afterimages.length - 1].t > 0.045) {
-          this.afterimages.push({ x: dashX, y: dashY, rot: dashRot, t: this.time, alpha: 0.45 });
-          if (this.afterimages.length > 4) this.afterimages.shift();
+        const dashX = this.mode === 'barrel_roll' ? Math.sin(this.rollAngle) * 34 : Math.sin(this.rollAngle) * 14;
+        const dashY = this.mode === 'barrel_roll' ? Math.sin(this.rollAngle * 2) * 14 : Math.cos(this.rollAngle) * 5;
+        const dashRot = this.mode === 'barrel_roll' ? Math.cos(this.rollAngle) * 0.14 : this.rig.leanAngle * this.facing;
+        const trailGap = this.unitId === 'destiny' ? 0.038 : 0.048;
+        const maxGhosts = this.unitId === 'destiny' ? 5 : 4;
+        if (this.afterimages.length === 0 || this.time - this.afterimages[this.afterimages.length - 1].t > trailGap) {
+          this.afterimages.push({ x: dashX, y: dashY, rot: dashRot, t: this.time, alpha: 0.48 });
+          if (this.afterimages.length > maxGhosts) this.afterimages.shift();
         }
       }
     } else {
@@ -610,17 +612,61 @@ class StrikeFreedomRenderer {
     ctx.clearRect(0, 0, this.width, this.height);
 
     const t = this.time;
-    const hoverAmp = this.mode === 'sleep' ? 2.5 : this.mode === 'overdrive' ? 4.5 : 5.2;
-    const hoverFreq = this.mode === 'sleep' ? 1.4 : this.mode === 'overdrive' ? 6.5 : 2.3;
+    const hoverAmp =
+      this.mode === 'sleep'
+        ? 2.2
+        : this.mode === 'overdrive'
+          ? 4.6
+          : this.unitId === 'lacus'
+            ? 4.2
+            : 5.2;
+    const hoverFreq =
+      this.mode === 'sleep'
+        ? 1.4
+        : this.mode === 'overdrive'
+          ? 6.5
+          : this.unitId === 'lacus'
+            ? 1.85
+            : 2.3;
     const hoverY = Math.sin(t * hoverFreq) * hoverAmp - this.rig.saluteBoost * 8;
     const shakeX = this.rig.overdriveAlpha > 0.3 ? Math.sin(t * 48) * 1.4 * this.rig.overdriveAlpha : 0;
-    const recoilY = this.rig.beamFire > 0.5 ? Math.sin(t * 30) * 1.4 * this.rig.beamFire : 0;
+    const recoilY = this.rig.beamFire > 0.5 ? Math.sin(t * 32) * 1.6 * this.rig.beamFire : 0;
     const breatheScale = 1 + Math.sin(t * 2.3) * 0.011;
+
+    // Unit-authentic anime battle movement kinematics
+    let unitMotionX = 0;
+    let unitMotionY = 0;
+    let unitMotionRot = 0;
+    if (this.unitId === 'lacus') {
+      // Gentle Fields of Hope / Quiet Night concert sway
+      unitMotionRot = Math.sin(t * 1.85) * (this.mode === 'full_burst' ? 0.065 : 0.032);
+      unitMotionX = Math.sin(t * 1.2) * (this.mode === 'full_burst' ? 6 : 2.5) * this.scale;
+    } else if (this.unitId === 'infinite_justice' && this.mode === 'beam_saber') {
+      // Athrun's acrobatic Griffon beam-blade kick lunge + aerial pitch
+      unitMotionX = Math.sin(t * 7.8) * 16 * this.scale;
+      unitMotionY = -Math.abs(Math.sin(t * 7.8)) * 9 * this.scale;
+      unitMotionRot = Math.sin(t * 7.8) * 0.16;
+    } else if (this.unitId === 'destiny' && this.mode === 'beam_saber') {
+      // Shinn's heavy forward Arondight anti-ship sword cleave momentum
+      const cleave = Math.sin(t * 5.2);
+      unitMotionX = cleave * 14 * this.scale;
+      unitMotionRot = cleave * 0.13;
+    } else if (this.unitId === 'akatsuki' && this.mode === 'beam_saber') {
+      // Type 73J2 twin-bladed Beam Naginata rhythmic combat spin sway
+      unitMotionRot = Math.sin(t * 6.4) * 0.09;
+      unitMotionY = Math.cos(t * 6.4) * 4 * this.scale;
+    } else if (this.mode === 'beam_saber') {
+      unitMotionX = Math.sin(t * 7.5) * 10 * this.scale;
+      unitMotionRot = Math.sin(t * 7.5) * 0.08;
+    } else if (this.unitId === 'strike_freedom' && this.mode === 'full_burst') {
+      // HiMAT multi-lock vector hover precision snap
+      unitMotionX = Math.sin(t * 3.8) * 4 * this.scale;
+    }
 
     // 1. Subtle Hover Halo underneath feet
     this.drawHoverHalo(ctx, this.center.x, this.center.y + 102 * this.scale, t);
 
-    // 2. Back-layer orbiting Super DRAGOON pods (z < 0)
+    // 2. Back-layer orbiting Super DRAGOON pods / Shiranui turrets / Pink Haros (z < 0)
     if (this.rig.dragoonOrbit > 0.05) {
       this.drawOrbitingDragoons(ctx, 'back');
     }
@@ -633,18 +679,19 @@ class StrikeFreedomRenderer {
     ctx.save();
     const dashOffsetX = this.mode === 'barrel_roll' ? Math.sin(this.rollAngle) * 34 * this.scale : 0;
     const dashOffsetY = this.mode === 'barrel_roll' ? Math.sin(this.rollAngle * 2) * 14 * this.scale : 0;
-    const saberLungeX = this.mode === 'beam_saber' ? Math.sin(t * 7.5) * 10 * this.scale : 0;
-    const saberLungeRot = this.mode === 'beam_saber' ? Math.sin(t * 7.5) * 0.08 : 0;
     const flipX = this.mode === 'patrol' ? this.facing : 1;
 
-    // 3.5 Anime Speed-Mirage Afterimages during Evasive Dash (barrel_roll)
-    if (this.afterimages.length > 0) {
+    // 3.5 Anime Speed-Mirage / Destiny Mirage Colloid Afterimages
+    if (!this.ecoMode && this.afterimages.length > 0) {
       for (const ghost of this.afterimages) {
         ctx.save();
         ctx.translate(this.center.x + ghost.x * this.scale, this.center.y + hoverY + ghost.y * this.scale);
         ctx.scale(this.scale * breatheScale * flipX, this.scale * breatheScale);
         ctx.rotate(ghost.rot);
-        ctx.filter = 'brightness(1.35) saturate(1.4)';
+        ctx.filter =
+          this.unitId === 'destiny'
+            ? 'brightness(1.3) saturate(1.8) hue-rotate(-14deg)'
+            : 'brightness(1.35) saturate(1.4)';
         this.drawSpriteFit(ctx, this.currentSpriteSrc, Math.max(0, ghost.alpha * 0.65), 216);
         ctx.restore();
       }
@@ -655,12 +702,15 @@ class StrikeFreedomRenderer {
       this.drawAnimeSpeedlines(ctx, t, flipX);
     }
 
-    ctx.translate(this.center.x + shakeX + dashOffsetX + saberLungeX, this.center.y + hoverY + recoilY + dashOffsetY);
+    ctx.translate(
+      this.center.x + shakeX + dashOffsetX + unitMotionX,
+      this.center.y + hoverY + recoilY + dashOffsetY + unitMotionY
+    );
     ctx.scale(this.scale * breatheScale * flipX, this.scale * breatheScale);
     ctx.rotate(
       this.rig.leanAngle * flipX +
         this.dragTilt * flipX +
-        saberLungeRot +
+        unitMotionRot +
         (this.mode === 'barrel_roll' ? Math.cos(this.rollAngle) * 0.14 : 0)
     );
 
@@ -949,6 +999,34 @@ class StrikeFreedomRenderer {
     const a = this.rig.overdriveAlpha;
     const [wr, wg, wb] = this.unit.wingsColor;
 
+    // Iconic Gundam SEED "SEED Crack" radial starburst lines (Kira, Strike Freedom, Infinite Justice, Destiny)
+    if (this.unitId === 'kira' || !this.unit.isHuman) {
+      const crackPulse = 0.65 + Math.sin(t * 14) * 0.35;
+      ctx.save();
+      ctx.translate(0, -18);
+      for (let i = 0; i < 8; i += 1) {
+        const ang = (i * Math.PI) / 4 + Math.sin(t * 2 + i) * 0.05;
+        const innerR = 20;
+        const outerR = 78 + (i % 2) * 32;
+        const grad = ctx.createLinearGradient(
+          Math.cos(ang) * innerR,
+          Math.sin(ang) * innerR,
+          Math.cos(ang) * outerR,
+          Math.sin(ang) * outerR
+        );
+        grad.addColorStop(0, `rgba(255, 251, 235, ${0.82 * a * crackPulse})`);
+        grad.addColorStop(0.45, `rgba(253, 224, 71, ${0.42 * a})`);
+        grad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
+        ctx.strokeStyle = grad;
+        ctx.lineWidth = i % 2 === 0 ? 2.2 : 1.3;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(ang) * innerR, Math.sin(ang) * innerR);
+        ctx.lineTo(Math.cos(ang) * outerR, Math.sin(ang) * outerR);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
     // Iconic Gundam SEED vertical rising energy pillars
     for (let i = -2; i <= 2; i += 1) {
       const px = i * 28 + Math.sin(t * 6 + i) * 4;
@@ -980,10 +1058,144 @@ class StrikeFreedomRenderer {
     ctx.save();
     ctx.globalCompositeOperation = 'lighter';
     const a = this.rig.saberAlpha;
+
+    // 1. ZGMF-X42S Destiny Gundam: Colossal single MMI-714 Arondight Anti-Ship Sword heavy cleave!
+    if (this.unitId === 'destiny') {
+      const p = (t * 1.65) % 1;
+      const fade = Math.sin(p * Math.PI) * a;
+      ctx.save();
+      ctx.translate(4, -8);
+      ctx.rotate(-0.95 + p * 1.65);
+
+      const grad = ctx.createLinearGradient(-155, -20, 145, 20);
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0)');
+      grad.addColorStop(0.3, '#38BDF8');
+      grad.addColorStop(0.55, '#FFFFFF');
+      grad.addColorStop(0.82, '#F43F5E');
+      grad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+
+      ctx.fillStyle = grad;
+      ctx.globalAlpha = 0.88 * fade;
+      ctx.beginPath();
+      ctx.moveTo(-148, 0);
+      ctx.quadraticCurveTo(0, -48 - p * 16, 148, 4);
+      ctx.quadraticCurveTo(0, -14, -148, 0);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.globalAlpha = 0.96 * fade;
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(-132, -2);
+      ctx.quadraticCurveTo(0, -34 - p * 10, 134, 2);
+      ctx.stroke();
+      ctx.restore();
+
+      if (fade > 0.35) {
+        this.drawStarGlint(ctx, 22, -16, 20 * fade, fade);
+      }
+      ctx.restore();
+      return;
+    }
+
+    // 2. ORB-01 Akatsuki: Spinning Type 73J2 Twin-Bladed Golden Beam Naginata 360° vortex!
+    if (this.unitId === 'akatsuki') {
+      ctx.save();
+      ctx.translate(0, -12);
+      ctx.rotate(t * 10.5);
+      for (const side of [0, Math.PI]) {
+        ctx.save();
+        ctx.rotate(side);
+        const arcGrad = ctx.createLinearGradient(0, -96, 86, 0);
+        arcGrad.addColorStop(0, 'rgba(253, 224, 71, 0)');
+        arcGrad.addColorStop(0.55, `rgba(253, 224, 71, ${0.72 * a})`);
+        arcGrad.addColorStop(1, `rgba(255, 255, 255, ${0.95 * a})`);
+        ctx.strokeStyle = arcGrad;
+        ctx.lineWidth = 7.5;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.arc(0, 0, 88, -1.25, 0.25);
+        ctx.stroke();
+
+        // Twin glowing naginata blade rods
+        ctx.strokeStyle = `rgba(255, 251, 235, ${0.92 * a})`;
+        ctx.lineWidth = 2.6;
+        ctx.beginPath();
+        ctx.moveTo(-90, 0);
+        ctx.lineTo(90, 0);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+      ctx.restore();
+      return;
+    }
+
+    // 3. ZGMF-X19A Infinite Justice: Twin Super Lacerta Sabers + Griffon Leg Beam Kick + Shining Edge Boomerang!
+    if (this.unitId === 'infinite_justice') {
+      // Upper twin Super Lacerta slash
+      const p1 = (t * 2.4) % 1;
+      const f1 = Math.sin(p1 * Math.PI) * a;
+      ctx.save();
+      ctx.rotate(-0.48);
+      ctx.strokeStyle = `rgba(251, 113, 133, ${0.88 * f1})`;
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-112, -26);
+      ctx.quadraticCurveTo(0, -54, 112, -18);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.95 * f1})`;
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      ctx.restore();
+
+      // Iconic MR-Q15A Griffon Leg Beam Blade Kick crescent (lower martial-arts arc!)
+      const p2 = ((t * 2.4 + 0.45) % 1);
+      const f2 = Math.sin(p2 * Math.PI) * a;
+      ctx.save();
+      ctx.translate(0, 44);
+      ctx.rotate(0.28);
+      const kickGrad = ctx.createLinearGradient(-110, 0, 120, -10);
+      kickGrad.addColorStop(0, 'rgba(251, 113, 133, 0)');
+      kickGrad.addColorStop(0.4, '#FB7185');
+      kickGrad.addColorStop(0.75, '#FFFFFF');
+      kickGrad.addColorStop(1, 'rgba(52, 211, 153, 0)');
+      ctx.fillStyle = kickGrad;
+      ctx.globalAlpha = 0.85 * f2;
+      ctx.beginPath();
+      ctx.moveTo(-105, 8);
+      ctx.quadraticCurveTo(10, 34, 118, -14);
+      ctx.quadraticCurveTo(12, 12, -105, 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      // Spinning RQM55 Shining Edge Beam Boomerang orbiting outward
+      const bAng = t * 5.2;
+      const bx = Math.cos(bAng) * 118;
+      const by = -18 + Math.sin(bAng) * 34;
+      ctx.save();
+      ctx.translate(bx, by);
+      ctx.rotate(t * 16);
+      ctx.strokeStyle = `rgba(52, 211, 153, ${0.9 * a})`;
+      ctx.lineWidth = 3.2;
+      ctx.beginPath();
+      ctx.arc(0, 0, 14, -0.6, 2.2);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.92 * a})`;
+      ctx.lineWidth = 1.4;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.restore();
+      return;
+    }
+
+    // 4. Strike Freedom (X20A) & Custom: Twin MA-M02G Super Lacerta Beam Saber cross-slash ribbons
     const cycle = (t * 2.2) % 1;
     const slashFade = Math.sin(cycle * Math.PI);
-
-    // Sweeping diagonal anime Twin Beam Saber X-slash ribbons
     const drawSlash = (angle, phaseOffset) => {
       const p = ((t * 2.2 + phaseOffset) % 1);
       const fade = Math.sin(p * Math.PI) * a;
@@ -1005,7 +1217,6 @@ class StrikeFreedomRenderer {
       ctx.closePath();
       ctx.fill();
 
-      // White-hot blade core
       ctx.strokeStyle = '#FFFFFF';
       ctx.globalAlpha = 0.95 * fade;
       ctx.lineWidth = 2.6;
@@ -1019,7 +1230,6 @@ class StrikeFreedomRenderer {
     drawSlash(-0.52, 0.0);
     drawSlash(0.52, 0.45);
 
-    // Impact cross-spark at intersection
     if (slashFade > 0.35) {
       this.drawStarGlint(ctx, 0, -14, 16 * slashFade * a, slashFade * a);
     }
@@ -1118,6 +1328,20 @@ class StrikeFreedomRenderer {
 
     if (this.unit.isHuman) {
       const [wr, wg, wb] = this.unit.wingsColor;
+      // Lacus Clyne: Fields of Hope flowing pink-gold concert ribbons + harmonic rings
+      if (this.unitId === 'lacus') {
+        for (const offset of [-1, 1]) {
+          ctx.strokeStyle = offset < 0 ? `rgba(244, 114, 182, ${0.65 * power})` : `rgba(254, 240, 138, ${0.6 * power})`;
+          ctx.lineWidth = 3.2;
+          ctx.beginPath();
+          for (let x = -130; x <= 130; x += 14) {
+            const y = offset * 28 + Math.sin(x * 0.045 + t * 4.5 + offset) * 18;
+            if (x === -130) ctx.moveTo(x, y);
+            else ctx.lineTo(x, y);
+          }
+          ctx.stroke();
+        }
+      }
       for (let k = 0; k < 2; k += 1) {
         const phase = (t * 1.6 + k * 0.5) % 1;
         const r = 24 + phase * 92;
@@ -1132,37 +1356,68 @@ class StrikeFreedomRenderer {
     }
 
     if (this.unitId === 'infinite_justice') {
-      // Infinite Justice (X19A): MA-M1911 Rifle muzzle + Twin Fatum-01 backpack cannons
+      // Infinite Justice (X19A): MA-M1911 Rifle + Twin Fatum-01 Hyper Fortis cannons + Shining Edge Boomerang
       drawBeam(-89, 55, -205, 124, 4.8, '#34D399');
-      drawBeam(-26, -82, -155, -110, 3.6, '#FB7185');
-      drawBeam(22, -82, 155, -110, 3.6, '#FB7185');
+      drawBeam(-26, -82, -165, -114, 3.8, '#FB7185');
+      drawBeam(22, -82, 165, -114, 3.8, '#FB7185');
+      const bAng = t * 6.0;
+      ctx.save();
+      ctx.translate(Math.cos(bAng) * 124, -10 + Math.sin(bAng) * 42);
+      ctx.rotate(t * 18);
+      ctx.strokeStyle = `rgba(52, 211, 153, ${0.9 * power})`;
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(0, 0, 13, -0.5, 2.1);
+      ctx.stroke();
+      ctx.restore();
       ctx.restore();
       return;
     }
 
     if (this.unitId === 'destiny') {
-      // Destiny Gundam (X42S): Shoulder Long-Range Beam Cannon + Palma Fiocina palm beam!
-      drawBeam(28, -82, 188, -110, 5.2, '#38BDF8');
-      drawBeam(-56, -12, -195, 16, 4.4, '#F43F5E');
+      // Destiny Gundam (X42S): M2000GX Long-Range Beam Cannon + iconic Palma Fiocina palm beam eruption!
+      drawBeam(28, -82, 192, -112, 5.4, '#38BDF8');
+      // Palma Fiocina glowing palm sphere charge + point-blank crimson blast
+      const pfGrad = ctx.createRadialGradient(-56, -12, 2, -56, -12, 24);
+      pfGrad.addColorStop(0, `rgba(255, 255, 255, ${0.98 * power})`);
+      pfGrad.addColorStop(0.45, `rgba(244, 63, 94, ${0.85 * power})`);
+      pfGrad.addColorStop(1, 'rgba(244, 63, 94, 0)');
+      ctx.fillStyle = pfGrad;
+      ctx.beginPath();
+      ctx.arc(-56, -12, 24, 0, Math.PI * 2);
+      ctx.fill();
+      drawBeam(-56, -12, -205, 16, 5.6, '#F43F5E');
       ctx.restore();
       return;
     }
 
     if (this.unitId === 'akatsuki') {
-      // Akatsuki (ORB-01): Right-hand Hyakurai beam rifle + Shiranui golden DRAGOON turret tips
+      // Akatsuki (ORB-01): Right-hand Hyakurai beam rifle + Shiranui golden DRAGOON turret volley
       drawBeam(-98, -32, -222, -46, 5.2, '#FDE047');
-      drawBeam(-82, -88, -206, -112, 3.5, '#FB923C');
-      drawBeam(72, -88, 200, -112, 3.5, '#FB923C');
-      drawBeam(-92, 6, -208, 36, 3.2, '#FDE047');
+      drawBeam(-82, -88, -206, -112, 3.6, '#FB923C');
+      drawBeam(72, -88, 200, -112, 3.6, '#FB923C');
+      drawBeam(-92, 6, -208, 36, 3.3, '#FDE047');
+      drawBeam(92, 6, 208, 36, 3.3, '#FDE047');
       ctx.restore();
       return;
     }
 
-    // Strike Freedom (X20A): Dual MA-M21KF Rifles + Dual Xiphias 3 Railguns + Abdomen Callidus Cannon
+    // Strike Freedom (X20A): HiMAT Multi-Lock Full Burst (Rifles + Xiphias 3 Railguns + Callidus + Super DRAGOON crossfire + Lock-On Reticles!)
     drawBeam(-102, -32, -220, -46, 5.0, this.unit.beamPrimary);
     drawBeam(102, -32, 220, -46, 5.0, this.unit.beamPrimary);
     drawBeam(-66, 12, -206, 40, 3.8, this.unit.beamSecondary);
     drawBeam(66, 12, 206, 40, 3.8, this.unit.beamSecondary);
+    // Flanking Super DRAGOON all-range converging beams
+    drawBeam(-124, -76, -214, -104, 2.8, '#22D3EE');
+    drawBeam(124, -76, 214, -104, 2.8, '#22D3EE');
+
+    // Iconic Kira Yamato Multi-Lock-On targeting diamonds
+    for (const [tx, ty] of [[-168, -68], [168, -68], [-152, 42], [152, 42]]) {
+      const lockSize = 9 + Math.sin(t * 14 + tx) * 2;
+      ctx.strokeStyle = `rgba(52, 211, 153, ${0.78 * power})`;
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(tx - lockSize, ty - lockSize, lockSize * 2, lockSize * 2);
+    }
 
     const cg = ctx.createRadialGradient(0, -14, 2, 0, -14, 24);
     cg.addColorStop(0, `rgba(255, 251, 235, ${0.95 * power})`);
@@ -1186,6 +1441,50 @@ class StrikeFreedomRenderer {
     const a = this.rig.shieldAlpha;
     const pulse = 0.88 + Math.sin(t * 10) * 0.12;
     const [sr, sg, sb] = this.unit.shieldColor;
+
+    // ORB-01 Akatsuki: Iconic Yata-no-Kagami Anti-Beam Reflection + Shiranui 7-Turret Barrier Sphere!
+    if (this.unitId === 'akatsuki') {
+      ctx.save();
+      ctx.globalCompositeOperation = 'lighter';
+      const domeR = 96 * pulse;
+      const domeGrad = ctx.createRadialGradient(0, -12, 26, 0, -12, domeR);
+      domeGrad.addColorStop(0, `rgba(255, 251, 235, ${0.08 * a})`);
+      domeGrad.addColorStop(0.75, `rgba(253, 224, 71, ${0.28 * a})`);
+      domeGrad.addColorStop(1, `rgba(245, 158, 11, ${0.55 * a})`);
+      ctx.fillStyle = domeGrad;
+      ctx.strokeStyle = `rgba(253, 224, 71, ${0.9 * a})`;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.arc(0, -12, domeR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fill();
+
+      // Incoming enemy magenta beam hitting Yata-no-Kagami mirror armor & REFLECTING back out!
+      const hitX = 72;
+      const hitY = -26;
+      ctx.lineCap = 'round';
+      // Incoming enemy beam
+      ctx.strokeStyle = `rgba(244, 114, 182, ${0.78 * a})`;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(205, -72);
+      ctx.lineTo(hitX, hitY);
+      ctx.stroke();
+      // Reflected golden counter-beam!
+      ctx.strokeStyle = `rgba(253, 224, 71, ${0.92 * a})`;
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(hitX, hitY);
+      ctx.lineTo(195, 52);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(255, 255, 255, ${0.95 * a})`;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      this.drawStarGlint(ctx, hitX, hitY, 16 * a * pulse, a);
+      ctx.restore();
+      return;
+    }
+
     const positions =
       this.unit.isHuman
         ? [{ x: 0, y: -6, rot: 0 }]
@@ -1193,12 +1492,10 @@ class StrikeFreedomRenderer {
           ? [{ x: 46, y: -12, rot: 0.12 }]
           : this.unitId === 'destiny'
             ? [{ x: 48, y: -18, rot: 0.15 }]
-            : this.unitId === 'akatsuki'
-              ? [{ x: 62, y: -14, rot: 0.18 }]
-              : [
-                  { x: -58, y: -24, rot: -0.22 },
-                  { x: 64, y: -26, rot: 0.22 },
-                ];
+            : [
+                { x: -58, y: -24, rot: -0.22 },
+                { x: 64, y: -26, rot: 0.22 },
+              ];
 
     for (const pos of positions) {
       ctx.save();
@@ -1256,21 +1553,24 @@ class StrikeFreedomRenderer {
 
   drawOrbitingDragoons(ctx, layer) {
     const t = this.time;
-    const count = 6;
+    // Canonical unit counts: Strike Freedom 8 Super DRAGOONs, Akatsuki 7 Shiranui turrets, Lacus 5 Pink Haros
+    const count = this.unitId === 'strike_freedom' ? 8 : this.unitId === 'akatsuki' ? 7 : 5;
     // Bounded strictly inside 460px canvas so pods NEVER clip off edges!
     const radiusX = 122 * this.scale * this.rig.dragoonOrbit;
-    const radiusY = 38 * this.scale * this.rig.dragoonOrbit;
+    const radiusY = 40 * this.scale * this.rig.dragoonOrbit;
     const [wr, wg, wb] = this.unit.wingsColor;
 
     for (let i = 0; i < count; i += 1) {
-      const a = t * 1.75 + (i * Math.PI * 2) / count;
+      const a = t * (this.unitId === 'lacus' ? 1.45 : 1.85) + (i * Math.PI * 2) / count;
       const z = Math.sin(a);
       if (layer === 'back' && z >= 0) continue;
       if (layer === 'front' && z < 0) continue;
 
+      const tiltY = this.unitId === 'strike_freedom' ? (i % 2 === 0 ? -12 : 12) * Math.cos(a) : 0;
+      const bounceY = this.unitId === 'lacus' ? Math.abs(Math.sin(t * 5.2 + i)) * -10 : Math.sin(t * 3.5 + i) * 4;
       const getPos = (ang) => ({
         x: this.center.x + Math.cos(ang) * radiusX,
-        y: this.center.y - 8 * this.scale + Math.sin(ang) * radiusY + Math.sin(t * 3.5 + i) * 4,
+        y: this.center.y - 8 * this.scale + Math.sin(ang) * radiusY + tiltY * this.scale + bounceY * this.scale,
       });
 
       const pos = getPos(a);
@@ -1286,7 +1586,7 @@ class StrikeFreedomRenderer {
       trailGrad.addColorStop(0.35, `rgba(${wr}, ${wg}, ${wb}, ${0.55 * this.rig.dragoonOrbit})`);
       trailGrad.addColorStop(1, `rgba(${wr}, ${wg}, ${wb}, 0)`);
       ctx.strokeStyle = trailGrad;
-      ctx.lineWidth = 4.2 * podScale;
+      ctx.lineWidth = (this.unitId === 'lacus' ? 2.4 : 4.2) * podScale;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(pos.x, pos.y);
@@ -1299,23 +1599,37 @@ class StrikeFreedomRenderer {
       ctx.save();
       ctx.translate(pos.x, pos.y);
       ctx.scale(podScale, podScale);
-      ctx.rotate(velAngle);
 
       if (this.unitId === 'lacus') {
-        // Cute orbiting Pink Haros for Lacus!
+        // Canonical bouncing Pink Haros with animated flapping ears!
+        const flap = 0.25 + Math.abs(Math.sin(t * 12 + i)) * 0.65;
         ctx.fillStyle = '#F472B6';
         ctx.strokeStyle = '#831843';
         ctx.lineWidth = 1.4;
+        // Left & right flapping ears
+        for (const side of [-1, 1]) {
+          ctx.save();
+          ctx.translate(side * 8.5, -2);
+          ctx.rotate(side * -flap);
+          ctx.beginPath();
+          ctx.ellipse(side * 3.5, 0, 5, 2.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
+        // Haro spherical body
         ctx.beginPath();
         ctx.arc(0, 0, 9.5, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+        // Glowing yellow Haro eyes
         ctx.fillStyle = '#FEF08A';
         ctx.beginPath();
-        ctx.arc(-3, -1, 1.8, 0, Math.PI * 2);
-        ctx.arc(3, -1, 1.8, 0, Math.PI * 2);
+        ctx.arc(-3.2, -1, 2.0, 0, Math.PI * 2);
+        ctx.arc(3.2, -1, 2.0, 0, Math.PI * 2);
         ctx.fill();
       } else {
+        ctx.rotate(velAngle);
         const podKey = this.unitId === 'akatsuki' ? 'akatsuki' : 'sf';
         if (!this.podSprites[podKey]) {
           this.podSprites[podKey] = this.loadImage(
@@ -1328,11 +1642,20 @@ class StrikeFreedomRenderer {
           ctx.imageSmoothingQuality = this.ecoMode ? 'medium' : 'high';
           ctx.drawImage(spriteImg, -26, -11, 52, 22);
         }
-        // Subtle glowing emitter point at nose tip
-        ctx.fillStyle = '#6EE7B7';
+        // Glowing emitter + periodic all-range micro-beam pulse
+        const firePulse = Math.sin(t * 8 + i * 1.9);
+        ctx.fillStyle = this.unitId === 'akatsuki' ? '#FDE047' : '#6EE7B7';
         ctx.beginPath();
-        ctx.arc(24, 0, 2.2, 0, Math.PI * 2);
+        ctx.arc(24, 0, firePulse > 0.72 ? 3.4 : 2.2, 0, Math.PI * 2);
         ctx.fill();
+        if (firePulse > 0.78 && !this.ecoMode) {
+          ctx.strokeStyle = this.unitId === 'akatsuki' ? 'rgba(253, 224, 71, 0.85)' : 'rgba(34, 211, 238, 0.85)';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(25, 0);
+          ctx.lineTo(58, 0);
+          ctx.stroke();
+        }
       }
       ctx.restore();
     }

@@ -128,7 +128,7 @@ function fetchJson(url, timeoutMs = 8000, maxRedirects = 5) {
       url,
       {
         headers: {
-          'User-Agent': 'Gundam-Desktop-Helper-Updater',
+          'User-Agent': 'Orca-Agent-Desktop-Updater',
           Accept: 'application/vnd.github+json',
           'Cache-Control': 'no-cache',
         },
@@ -186,7 +186,7 @@ function fetchLatestTagViaWebRedirect(url = LATEST_RELEASE_WEB, timeoutMs = 8000
       url,
       {
         headers: {
-          'User-Agent': 'Gundam-Desktop-Helper-Updater',
+          'User-Agent': 'Orca-Agent-Desktop-Updater',
           'Cache-Control': 'no-cache',
         },
         timeout: timeoutMs,
@@ -330,7 +330,7 @@ function downloadUpdateFile(url, destPath, onProgress = () => {}, maxRedirects =
     const req = https.get(
       url,
       {
-        headers: { 'User-Agent': 'Gundam-Desktop-Helper-Updater' },
+        headers: { 'User-Agent': 'Orca-Agent-Desktop-Updater' },
         timeout: 45000,
       },
       (res) => {

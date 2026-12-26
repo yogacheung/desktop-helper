@@ -28,10 +28,14 @@ function hasValidImageSignature(buf, ext) {
 function getCustomUnitsDir() {
   if (process.platform === 'win32') {
     const appData = process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming');
-    return path.join(appData, 'gundam-desktop-helper', 'custom-units');
+    const primary = path.join(appData, 'orca-agent', 'custom-units');
+    const legacy = path.join(appData, 'gundam-desktop-helper', 'custom-units');
+    return !fs.existsSync(primary) && fs.existsSync(legacy) ? legacy : primary;
   }
   const configHome = process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config');
-  return path.join(configHome, 'gundam-desktop-helper', 'custom-units');
+  const primary = path.join(configHome, 'orca-agent', 'custom-units');
+  const legacy = path.join(configHome, 'gundam-desktop-helper', 'custom-units');
+  return !fs.existsSync(primary) && fs.existsSync(legacy) ? legacy : primary;
 }
 
 function sanitizeUnitId(filename) {
