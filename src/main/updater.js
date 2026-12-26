@@ -209,6 +209,24 @@ function fetchLatestTagViaWebRedirect(url = LATEST_RELEASE_WEB, timeoutMs = 8000
   });
 }
 
+async function fetchNewestTag(currentVersion) {
+  try {
+    const tags = await fetchJson(TAGS_API);
+    if (!Array.isArray(tags) || tags.length === 0) return null;
+    const sorted = tags
+      .map((t) => t && t.name)
+      .filter((name) => typeof name === 'string' && /^v?\d+\.\d+\.\d+/.test(name))
+      .sort((a, b) => compareSemver(b, a));
+    const latestTag = sorted[0] || null;
+    if (latestTag && compareSemver(latestTag, currentVersion) > 0) {
+      return latestTag;
+    }
+  } catch {
+    // ignore tag lookup failure
+  }
+  return null;
+}
+
 async function checkForGithubUpdate(currentVersion, platform = process.platform, arch = process.arch) {
   try {
     const release = await fetchJson(LATEST_RELEASE_API);
@@ -216,12 +234,35 @@ async function checkForGithubUpdate(currentVersion, platform = process.platform,
     const hasUpdate = compareSemver(latestTag, currentVersion) > 0;
     const matchedAsset = matchReleaseAsset(release.assets || [], platform, arch);
 
+    // If the latest published Release matches currentVersion, also check Tags in case a newer
+    // version was just tagged and GitHub Actions is still building/uploading installers.
+    if (!hasUpdate) {
+      const newerTag = await fetchNewestTag(currentVersion);
+      if (newerTag) {
+        return {
+          ok: true,
+          currentVersion,
+          latestVersion: newerTag.replace(/^v/i, ''),
+          latestTag: newerTag,
+          hasUpdate: true,
+          pendingBuild: true,
+          hasDirectAsset: false,
+          releaseName: `${newerTag} (Building)`,
+          releaseUrl: `${RELEASES_PAGE_URL}/tag/${newerTag}`,
+          downloadUrl: `${RELEASES_PAGE_URL}/tag/${newerTag}`,
+          assetName: null,
+          publishedAt: null,
+        };
+      }
+    }
+
     return {
       ok: true,
       currentVersion,
       latestVersion: latestTag.replace(/^v/i, ''),
       latestTag,
       hasUpdate,
+      pendingBuild: false,
       hasDirectAsset: Boolean(matchedAsset),
       releaseName: release.name || latestTag,
       releaseUrl: release.html_url || RELEASES_PAGE_URL,
@@ -241,6 +282,7 @@ async function checkForGithubUpdate(currentVersion, platform = process.platform,
         latestVersion: latestTag.replace(/^v/i, ''),
         latestTag,
         hasUpdate,
+        pendingBuild: false,
         hasDirectAsset: false,
         releaseName: latestTag,
         releaseUrl: redirected.releaseUrl,
@@ -250,33 +292,22 @@ async function checkForGithubUpdate(currentVersion, platform = process.platform,
       };
     } catch {
       // Fallback 2: GitHub Tags API (handles repos that have tags but no formal Release yet)
-      if (err && err.statusCode === 404) {
-        try {
-          const tags = await fetchJson(TAGS_API);
-          if (Array.isArray(tags) && tags.length > 0) {
-            const sorted = tags
-              .map((t) => t.name)
-              .filter((name) => /^v?\d+\.\d+\.\d+/.test(name))
-              .sort((a, b) => compareSemver(b, a));
-            const latestTag = sorted[0] || currentVersion;
-            const hasUpdate = compareSemver(latestTag, currentVersion) > 0;
-            return {
-              ok: true,
-              currentVersion,
-              latestVersion: latestTag.replace(/^v/i, ''),
-              latestTag,
-              hasUpdate,
-              hasDirectAsset: false,
-              releaseName: latestTag,
-              releaseUrl: `${RELEASES_PAGE_URL}/tag/${latestTag}`,
-              downloadUrl: `${RELEASES_PAGE_URL}/tag/${latestTag}`,
-              assetName: null,
-              publishedAt: null,
-            };
-          }
-        } catch {
-          // fall through to error return
-        }
+      const newerTag = await fetchNewestTag(currentVersion);
+      if (newerTag) {
+        return {
+          ok: true,
+          currentVersion,
+          latestVersion: newerTag.replace(/^v/i, ''),
+          latestTag: newerTag,
+          hasUpdate: true,
+          pendingBuild: true,
+          hasDirectAsset: false,
+          releaseName: `${newerTag} (Building)`,
+          releaseUrl: `${RELEASES_PAGE_URL}/tag/${newerTag}`,
+          downloadUrl: `${RELEASES_PAGE_URL}/tag/${newerTag}`,
+          assetName: null,
+          publishedAt: null,
+        };
       }
     }
 
@@ -284,6 +315,7 @@ async function checkForGithubUpdate(currentVersion, platform = process.platform,
       ok: false,
       currentVersion,
       hasUpdate: false,
+      pendingBuild: false,
       hasDirectAsset: false,
       releaseUrl: RELEASES_PAGE_URL,
       error: err.message || 'Unable to reach GitHub Releases',

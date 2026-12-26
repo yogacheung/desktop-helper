@@ -1218,7 +1218,14 @@
     if (!info || !btnUpdate) return;
     latestUpdateInfo = info;
     const ver = info.currentVersion || appVersionStr || '';
-    if (info.ok && info.hasUpdate) {
+    if (info.ok && info.hasUpdate && info.pendingBuild) {
+      btnUpdate.classList.add('available');
+      btnUpdate.textContent = `Building v${info.latestVersion}`;
+      btnUpdate.title = `v${info.latestVersion} is tagged on GitHub; installers are still building (click to view)`;
+      if (announce) {
+        say(`v${info.latestVersion} is tagged on GitHub — installers are still building!`, 4200);
+      }
+    } else if (info.ok && info.hasUpdate) {
       btnUpdate.classList.add('available');
       btnUpdate.textContent = `Update v${info.latestVersion} ↓`;
       btnUpdate.title = info.assetName

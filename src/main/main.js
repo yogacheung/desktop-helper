@@ -466,6 +466,20 @@ function buildTrayMenu() {
           });
           return;
         }
+        if (result.pendingBuild) {
+          const { response } = await dialog.showMessageBox({
+            type: 'info',
+            title: `Update Building: v${result.latestVersion}`,
+            message: `Orca Agent v${result.latestVersion} is tagged on GitHub and installers are currently building.`,
+            detail: `Current version: v${result.currentVersion}. Check again in a few minutes for direct installer download, or open GitHub Releases to check progress.`,
+            buttons: ['Open GitHub Releases', 'Later'],
+            defaultId: 0,
+          });
+          if (response === 0 && isTrustedRepoUrl(result.releaseUrl)) {
+            shell.openExternal(result.releaseUrl);
+          }
+          return;
+        }
         const buttons = result.hasDirectAsset
           ? ['Download & Open Installer', 'Open GitHub Releases', 'Later']
           : ['Open GitHub Releases', 'Later'];
